@@ -446,6 +446,47 @@ body.modal-open { overflow: hidden; }
 }
 .row-edit:active { background: var(--card2); }
 
+/* ---------- 比賽結果：頒獎台 ---------- */
+.result-card {
+  background: linear-gradient(180deg, rgba(255, 176, 32, 0.12), rgba(255, 61, 119, 0.05));
+  border: 1px solid rgba(255, 176, 32, 0.45); border-radius: var(--radius); padding: 14px 12px 12px; margin-bottom: 16px;
+}
+.result-title { margin: 0 0 10px; font-size: 1.05rem; text-align: center; color: var(--accent2); }
+.podium { display: grid; grid-template-columns: 1fr 1.15fr 1fr; align-items: end; gap: 6px; }
+.pod { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.pod-people { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-bottom: 6px; }
+.pod-p { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+.pod-name { font-weight: 700; font-size: 0.9rem; max-width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pod-1 .pod-name { font-size: 1.05rem; color: var(--accent2); max-width: 110px; }
+.av-pod { --s: 52px; }
+.av-pod1 { --s: 72px; box-shadow: 0 0 0 3px #ffc93c, 0 0 20px rgba(255, 201, 60, 0.45); }
+.pod-base {
+  width: 100%; text-align: center; font-weight: 800; border-radius: 10px 10px 4px 4px; padding: 8px 2px;
+  display: flex; flex-direction: column; align-items: center; font-size: 0.85rem;
+}
+.pod-medal { font-size: 1.4rem; line-height: 1.2; }
+.pod-1 .pod-base { background: rgba(255, 201, 60, 0.25); min-height: 86px; justify-content: center; color: #ffd76a; }
+.pod-2 .pod-base { background: rgba(207, 216, 232, 0.16); min-height: 66px; justify-content: center; color: #dfe6f3; }
+.pod-3 .pod-base { background: rgba(217, 139, 79, 0.2); min-height: 52px; justify-content: center; color: #f0b080; }
+.rest-rank { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; }
+.rest-rank li { display: flex; align-items: center; gap: 10px; background: var(--card); border-radius: 10px; padding: 6px 10px; font-weight: 600; }
+.rest-rank .rank { width: 26px; height: 26px; font-size: 0.85rem; }
+.result-more { display: block; text-align: center; margin-top: 8px; }
+.top3-line { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: 0.88rem; font-weight: 600; }
+.t3 { white-space: nowrap; }
+
+/* ---------- 臨時玩家 ---------- */
+.temp-check { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 0.9rem; color: var(--muted); cursor: pointer; }
+.temp-check input { width: 20px; height: 20px; accent-color: var(--accent); }
+.temp-check:has(input:checked) span { color: var(--accent2); font-weight: 600; }
+.pick.temp { border-style: dashed; }
+.pick-temp {
+  position: absolute; top: 4px; left: 4px; font-size: 0.68rem; font-weight: 700; padding: 1px 6px; border-radius: 99px;
+  background: rgba(143, 184, 255, 0.2); color: #8fb8ff;
+}
+.tag-temp { font-size: 0.72rem; padding: 2px 8px; border-radius: 99px; background: rgba(143, 184, 255, 0.15); color: #8fb8ff; white-space: nowrap; }
+.player-list .join-btn { margin-left: auto; min-height: 34px; padding: 4px 10px; font-size: 0.82rem; }
+
 /* ---------- 大螢幕模式 ---------- */
 body.is-live { background: #070b16; }
 .live { min-height: 100vh; display: flex; flex-direction: column; }

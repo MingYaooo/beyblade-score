@@ -19,7 +19,8 @@ export function linkToRoster(tournaments, players, now = Date.now()) {
   for (const t of tournaments) {
     let changed = false;
     for (const tp of t.players) {
-      if (tp.rosterId && roster.has(tp.rosterId)) continue;
+      // 臨時玩家不進名冊；已連過名冊的（即使名冊上的人後來被刪掉）也不重新建立
+      if (tp.temp || tp.rosterId) continue;
       const key = norm(tp.name);
       let rid = byName.get(key);
       if (!rid) {

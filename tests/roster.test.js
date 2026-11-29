@@ -20,6 +20,16 @@ test('舊比賽依名字建立名冊、同名視為同一人、照片會帶過�
   assert.equal(again.changedTournaments.length, 0);
 });
 
+test('臨時玩家、已從名冊刪除的玩家不會被自動建回名冊', () => {
+  const t = T.createTournament({ name: 'a', playerNames: ['小明', '路人', '舊人'], playerRosterIds: ['r1', null, 'r-deleted'], format: 'single', settings: {} });
+  t.players[1].temp = true;
+  const res = linkToRoster([t], [{ id: 'r1', name: '小明' }]);
+  assert.equal(res.players.length, 1);
+  assert.equal(res.changedTournaments.length, 0);
+  assert.equal(t.players[1].rosterId, undefined);
+  assert.equal(t.players[2].rosterId, 'r-deleted');
+});
+
 test('本機資料合併到雲端：同名玩家合併、rosterId 改成雲端的 id', () => {
   const cloudPlayers = [{ id: 'c1', name: '小明' }];
   const localPlayers = [

@@ -203,23 +203,29 @@ async function deletePlayerFlow(p) {
   return true;
 }
 
-/** 編輯玩家對話框（改名字、換照片、刪除）；回傳 'saved' | 'deleted' | null */
-function editPlayerDialog(p) {
+/**
+ * 通用的玩家編輯對話框
+ * save(name, avatar)：儲存，失敗時丟出錯誤（會顯示在視窗內）
+ * remove()：刪除（回傳 Promise<boolean>），沒給就不顯示刪除按鈕
+ * 回傳 'saved' | 'deleted' | null
+ */
+function playerDialog({ title, name: initName, avatar: initAvatar, note = '', deleteLabel = '刪除', save, remove }) {
   return new Promise((resolve) => {
-    let avatar = p.avatar || null;
-    const curName = () => modalRoot.querySelector('[data-mname]')?.value ?? p.name;
+    let avatar = initAvatar || null;
+    const curName = () => modalRoot.querySelector('[data-mname]')?.value ?? initName;
     const finish = (v) => {
       closeModal();
       resolve(v);
     };
     const render = (name) => {
       showModal(
-        `<h3 class="modal-title">編輯玩家</h3>
+        `<h3 class="modal-title">${esc(title)}</h3>
+        ${note ? `<p class="muted small modal-note">${note}</p>` : ''}
         <div class="modal-profile">${avatarPicker(name, avatar, 'data-mavatar', undefined, 'av-xl')}</div>
         <input type="text" maxlength="20" value="${esc(name)}" placeholder="名字" data-mname>
         <p class="error small" data-merr hidden></p>
         <div class="modal-btns"><button class="btn" data-maction="cancel">取消</button><button class="btn primary" data-maction="ok">儲存</button></div>
-        <button class="btn block danger modal-del" data-maction="del">從名冊刪除</button>`,
+        ${remove ? `<button class="btn block danger modal-del" data-maction="del">${esc(deleteLabel)}</button>` : ''}`,
         handlers,
       );
     };
@@ -240,12 +246,8 @@ function editPlayerDialog(p) {
         render(name);
       },
       ok: () => {
-        const next = { ...p, name: curName().trim() };
-        if (avatar) next.avatar = avatar;
-        else delete next.avatar;
         try {
-          S.savePlayer(next);
-          careerCache = null;
+          save(curName().trim(), avatar);
           finish('saved');
         } catch (err) {
           const e = modalRoot.querySelector('[data-merr]');
@@ -256,10 +258,28 @@ function editPlayerDialog(p) {
       cancel: () => finish(null),
       del: async () => {
         closeModal();
-        resolve((await deletePlayerFlow(p)) ? 'deleted' : null);
+        resolve((await remove()) ? 'deleted' : null);
       },
     };
-    render(p.name);
+    render(initName);
+  });
+}
+
+/** 編輯名冊玩家（改名字、換照片、從名冊刪除） */
+function editPlayerDialog(p) {
+  return playerDialog({
+    title: '編輯玩家',
+    name: p.name,
+    avatar: p.avatar,
+    deleteLabel: '從名冊刪除',
+    save: (name, avatar) => {
+      const next = { ...p, name };
+      if (avatar) next.avatar = avatar;
+      else delete next.avatar;
+      S.savePlayer(next);
+      careerCache = null;
+    },
+    remove: () => deletePlayerFlow(p),
   });
 }
 
@@ -374,7 +394,7 @@ function renderLogin() {
 // ---------- 首頁 ----------
 function tournamentStatus(t) {
   const st = T.getState(t);
-  if (st.finished) return { done: true, text: `冠軍：${nameOf(t, st.champion)}` };
+  if (st.finished) return { done: true, text: '已結束', top3: topThreeLine(t, st) };
   if (t.format === 'swiss') return { done: false, text: `第 ${t.swissRound} / ${t.settings.swissRounds} 輪` };
   return { done: false, text: `已完成 ${st.doneCount} 場` };
 }
@@ -393,7 +413,7 @@ function renderHome() {
         <div class="t-card-main">
           <div class="t-name">${esc(t.name)}</div>
           <div class="muted small">${T.FORMATS[t.format].name}・${t.players.length} 人・${fmtDate(t.createdAt)}</div>
-          <div class="av-stack">${avs}${t.players.length > 6 ? `<span class="muted small">+${t.players.length - 6}</span>` : ''}</div>
+          ${s.top3 ? `<div class="top3-line">${s.top3}</div>` : `<div class="av-stack">${avs}${t.players.length > 6 ? `<span class="muted small">+${t.players.length - 6}</span>` : ''}</div>`}
         </div>
         <span class="chip ${s.done ? 'chip-done' : 'chip-live'}">${esc(s.text)}</span>
       </a>`;
@@ -421,21 +441,39 @@ function renderHome() {
 }
 
 // ---------- 玩家名冊 ----------
-let newPlayerDraft = { name: '', avatar: null };
+let newPlayerDraft = { name: '', avatar: null, temp: false };
 
-function addPlayerForm(prefix = 'np') {
+/** allowTemp：顯示「臨時（不存入名冊）」勾選框（建立比賽頁用） */
+function addPlayerForm(prefix = 'np', { allowTemp = false } = {}) {
+  const temp = allowTemp && newPlayerDraft.temp;
   return `<div class="add-row">
     ${avatarPicker(newPlayerDraft.name, newPlayerDraft.avatar, `data-${prefix}-avatar`, '+')}
-    <input type="text" maxlength="20" placeholder="新玩家名字" value="${esc(newPlayerDraft.name)}" data-${prefix}-name data-enter="addPlayer" enterkeyhint="done">
+    <input type="text" maxlength="20" placeholder="${temp ? '臨時玩家名字' : '新玩家名字'}" value="${esc(newPlayerDraft.name)}" data-${prefix}-name data-enter="addPlayer" enterkeyhint="done">
     <button type="button" class="btn primary small" data-action="addPlayer">新增</button>
-  </div>`;
+  </div>
+  ${
+    allowTemp
+      ? `<label class="temp-check"><input type="checkbox" ${temp ? 'checked' : ''} data-${prefix}-temp>
+      <span>臨時玩家（只參加這場，不存入名冊）</span></label>`
+      : ''
+  }`;
 }
 
-/** 新增玩家表單的共用事件；onAdded(player) 在新增成功後呼叫 */
-function addPlayerHandlers(rerender, onAdded, prefix = 'np') {
+/**
+ * 新增玩家表單的共用事件
+ * onAdded(player)：新增到名冊後呼叫
+ * onAddTemp({ name, avatar })：勾選「臨時」時改呼叫這個（失敗時丟出錯誤）
+ */
+function addPlayerHandlers(rerender, onAdded, prefix = 'np', { onAddTemp } = {}) {
   return {
     input: (el) => {
       if (el.matches(`[data-${prefix}-name]`)) newPlayerDraft.name = el.value;
+    },
+    toggleTemp: (el) => {
+      if (!el.matches(`[data-${prefix}-temp]`)) return false;
+      newPlayerDraft.temp = el.checked;
+      rerender();
+      return true;
     },
     change: async (el) => {
       if (!el.matches(`[data-${prefix}-avatar]`) || !el.files?.[0]) return false;
@@ -456,9 +494,21 @@ function addPlayerHandlers(rerender, onAdded, prefix = 'np') {
     add: () => {
       const name = (app.querySelector(`[data-${prefix}-name]`)?.value || '').trim();
       if (!name) return toast('請輸入名字');
+      if (newPlayerDraft.temp && onAddTemp) {
+        try {
+          onAddTemp({ name, avatar: newPlayerDraft.avatar || null });
+          newPlayerDraft = { name: '', avatar: null, temp: true };
+          rerender();
+          toast(`已加入臨時玩家「${name}」`);
+          app.querySelector(`[data-${prefix}-name]`)?.focus();
+        } catch (err) {
+          toast(err.message);
+        }
+        return;
+      }
       try {
         const p = S.savePlayer({ id: uid(), name, avatar: newPlayerDraft.avatar || undefined });
-        newPlayerDraft = { name: '', avatar: null };
+        newPlayerDraft = { name: '', avatar: null, temp: false };
         careerCache = null;
         onAdded?.(p);
         rerender();
@@ -608,12 +658,24 @@ function newDraft(params) {
     grandFinalReset: true,
     seeding: 'random',
     pasteOpen: false,
+    temps: [], // 臨時玩家：{ id: 'tmp-…', name, avatar }，不存入名冊
   };
   const from = params.get('from') && S.getTournament(params.get('from'));
   if (from) {
     const ordered = [...from.players].sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)));
+    // 名冊上的玩家沿用名冊；沒連到名冊的（臨時玩家）照樣帶過來當臨時玩家
+    const selected = [];
+    for (const p of ordered) {
+      if (p.rosterId && S.getPlayer(p.rosterId)) selected.push(p.rosterId);
+      else {
+        const tmp = { id: `tmp-${uid()}`, name: p.name };
+        if (p.avatar) tmp.avatar = p.avatar;
+        base.temps.push(tmp);
+        selected.push(tmp.id);
+      }
+    }
     Object.assign(base, {
-      selected: ordered.map((p) => p.rosterId).filter((rid) => rid && S.getPlayer(rid)),
+      selected,
       format: from.format,
       formatChosen: true,
       ...from.settings,
@@ -648,11 +710,14 @@ function pointChips(field, value) {
 function renderCreate(params) {
   if (!draft || params.get('fresh') !== null || params.get('from')) {
     draft = newDraft(params);
-    newPlayerDraft = { name: '', avatar: null };
+    newPlayerDraft = { name: '', avatar: null, temp: false };
     if (params.toString()) history.replaceState(null, '', '#/new');
   }
+  draft.temps ??= [];
+  const tempOf = (id) => draft.temps.find((x) => x.id === id);
+  const lookup = (id) => S.getPlayer(id) || tempOf(id);
   // 名冊中已被刪除的玩家從選取中移除
-  draft.selected = draft.selected.filter((rid) => S.getPlayer(rid));
+  draft.selected = draft.selected.filter((id) => lookup(id));
   const n = draft.selected.length;
   const rec = T.recommendFormat(Math.max(2, n));
   // 還沒手動選過賽制時，跟著人數推薦走
@@ -663,15 +728,19 @@ function renderCreate(params) {
 
   const roster = S.listPlayers();
   const editing = !!draft.editMode;
-  const pickGrid = roster
+  // 臨時玩家排在最前面，方便看到
+  const pickGrid = [...draft.temps, ...roster]
     .map((p) => {
       const idx = draft.selected.indexOf(p.id);
-      return `<button type="button" class="pick ${idx >= 0 ? 'on' : ''} ${editing ? 'editing' : ''}" data-action="${editing ? 'editPick' : 'toggle'}" data-id="${p.id}">
+      const temp = !!tempOf(p.id);
+      return `<button type="button" class="pick ${idx >= 0 ? 'on' : ''} ${editing ? 'editing' : ''} ${temp ? 'temp' : ''}" data-action="${editing ? 'editPick' : 'toggle'}" data-id="${p.id}">
         ${rosterAvatar(p, 'av-md')}<span class="pick-name">${esc(p.name)}</span>
+        ${temp ? '<span class="pick-temp">臨時</span>' : ''}
         ${editing ? '<span class="pick-edit">✎</span>' : idx >= 0 ? `<span class="pick-no">${idx + 1}</span>` : ''}
       </button>`;
     })
     .join('');
+  const hasPicks = roster.length || draft.temps.length;
 
   const formatCards = Object.values(T.FORMATS)
     .map((f) => {
@@ -712,9 +781,32 @@ function renderCreate(params) {
   }
 
   const rerender = () => renderCreate(new URLSearchParams());
-  const ap = addPlayerHandlers(rerender, (p) => {
-    if (draft.selected.length < T.MAX_PLAYERS) draft.selected.push(p.id);
-  });
+  /** 臨時玩家的名字不能和名冊或其他臨時玩家重複 */
+  const checkTempName = (name, selfId = null) => {
+    if (!name) throw new Error('請輸入名字');
+    if (S.findPlayerByName(name)) throw new Error(`名冊裡已經有「${name}」，請直接點選他`);
+    if (draft.temps.some((x) => x.id !== selfId && x.name === name)) throw new Error(`已經有臨時玩家「${name}」了`);
+  };
+  const ap = addPlayerHandlers(
+    rerender,
+    (p) => {
+      if (draft.selected.length < T.MAX_PLAYERS) draft.selected.push(p.id);
+    },
+    'np',
+    {
+      onAddTemp: ({ name, avatar }) => {
+        checkTempName(name);
+        const tmp = { id: `tmp-${uid()}`, name };
+        if (avatar) tmp.avatar = avatar;
+        draft.temps.push(tmp);
+        if (draft.selected.length < T.MAX_PLAYERS) draft.selected.push(tmp.id);
+      },
+    },
+  );
+  const removeTemp = (id) => {
+    draft.temps = draft.temps.filter((x) => x.id !== id);
+    draft.selected = draft.selected.filter((x) => x !== id);
+  };
 
   mount(
     `${topbar('建立新比賽', { back: '/' })}
@@ -728,20 +820,20 @@ function renderCreate(params) {
           <label>參賽玩家 <span class="sel-count ${n > T.MAX_PLAYERS ? 'over' : ''}">${n} / ${T.MAX_PLAYERS}</span></label>
           <span class="head-links">
             ${n && !editing ? '<button type="button" class="link-btn" data-action="clearSel">清除選取</button>' : ''}
-            ${roster.length ? `<button type="button" class="link-btn ${editing ? 'on' : ''}" data-action="toggleEdit">${editing ? '✓ 完成' : '✎ 編輯名單'}</button>` : ''}
+            ${hasPicks ? `<button type="button" class="link-btn ${editing ? 'on' : ''}" data-action="toggleEdit">${editing ? '✓ 完成' : '✎ 編輯名單'}</button>` : ''}
           </span>
         </div>
         <p class="muted small">${
           editing
-            ? '<b class="edit-note">編輯模式</b>：點玩家可以修改名字、換照片或從名冊刪除。'
+            ? '<b class="edit-note">編輯模式</b>：點玩家可以修改名字、換照片或刪除。'
             : `點選要參加的玩家，數字是名單順序${s.seeding === 'order' ? '（＝種子順序）' : ''}；再點一次取消選取。`
         }</p>
-        ${roster.length ? `<div class="pick-grid">${pickGrid}</div>` : '<div class="empty small">名冊還是空的，用下面的欄位新增玩家。</div>'}
-        <div class="add-block">${addPlayerForm()}</div>
+        ${hasPicks ? `<div class="pick-grid">${pickGrid}</div>` : '<div class="empty small">名冊還是空的，用下面的欄位新增玩家。</div>'}
+        <div class="add-block">${addPlayerForm('np', { allowTemp: true })}</div>
         <button type="button" class="link-btn" data-action="togglePaste">${draft.pasteOpen ? '收起' : '一次貼上多個名字'}</button>
         ${
           draft.pasteOpen
-            ? `<div class="paste"><textarea rows="4" placeholder="每行一個名字（或用逗號分隔）。名冊裡沒有的人會自動新增。" data-paste></textarea>
+            ? `<div class="paste"><textarea rows="4" placeholder="每行一個名字（或用逗號分隔）。${newPlayerDraft.temp ? '名冊裡沒有的人會加成臨時玩家。' : '名冊裡沒有的人會自動新增到名冊。'}" data-paste></textarea>
           <button type="button" class="btn small" data-action="applyPaste">加入並選取</button></div>`
             : ''
         }
@@ -772,6 +864,7 @@ function renderCreate(params) {
         else ap.input(el);
       },
       '@change': async (el) => {
+        if (ap.toggleTemp(el)) return;
         if (await ap.change(el)) return;
         if (el.dataset.custom) {
           const v = parseInt(el.value, 10);
@@ -804,7 +897,30 @@ function renderCreate(params) {
         rerender();
       },
       editPick: async (el) => {
-        const p = S.getPlayer(el.dataset.id);
+        const id = el.dataset.id;
+        const tmp = tempOf(id);
+        if (tmp) {
+          const res = await playerDialog({
+            title: '編輯臨時玩家',
+            note: '臨時玩家只參加這場比賽，不會存入名冊。',
+            name: tmp.name,
+            avatar: tmp.avatar,
+            deleteLabel: '移除這位臨時玩家',
+            save: (name, avatar) => {
+              checkTempName(name, tmp.id);
+              tmp.name = name;
+              if (avatar) tmp.avatar = avatar;
+              else delete tmp.avatar;
+            },
+            remove: async () => {
+              removeTemp(tmp.id);
+              return true;
+            },
+          });
+          if (res) rerender();
+          return;
+        }
+        const p = S.getPlayer(id);
         if (p && (await editPlayerDialog(p))) rerender();
       },
       rounds: (el) => {
@@ -839,10 +955,14 @@ function renderCreate(params) {
           ),
         ];
         let added = 0;
+        const asTemp = newPlayerDraft.temp;
         for (const name of names) {
-          let p = S.findPlayerByName(name);
+          let p = S.findPlayerByName(name) || draft.temps.find((x) => x.name === name);
           if (!p) {
-            p = S.savePlayer({ id: uid(), name });
+            if (asTemp) {
+              p = { id: `tmp-${uid()}`, name };
+              draft.temps.push(p);
+            } else p = S.savePlayer({ id: uid(), name });
             added++;
           }
           if (!draft.selected.includes(p.id) && draft.selected.length < T.MAX_PLAYERS) draft.selected.push(p.id);
@@ -850,19 +970,30 @@ function renderCreate(params) {
         careerCache = null;
         draft.pasteOpen = false;
         draft.swissRounds = null;
-        toast(added ? `新增 ${added} 位玩家到名冊` : '已選取');
+        toast(added ? (asTemp ? `加入 ${added} 位臨時玩家` : `新增 ${added} 位玩家到名冊`) : '已選取');
         rerender();
       },
       start: () => {
         const errEl = app.querySelector('[data-error]');
-        const players = draft.selected.map((rid) => S.getPlayer(rid)).filter(Boolean);
+        const players = draft.selected.map((id) => lookup(id)).filter(Boolean);
+        const names = players.map((p) => p.name.trim());
+        const dup = names.find((x, i) => names.indexOf(x) !== i);
+        if (dup) {
+          errEl.textContent = `名字「${dup}」重複了，請先修改。`;
+          errEl.hidden = false;
+          return;
+        }
         try {
           const t = T.createTournament({
             name: draft.name,
-            playerNames: players.map((p) => p.name),
-            playerRosterIds: players.map((p) => p.id),
+            playerNames: names,
+            playerRosterIds: players.map((p) => (tempOf(p.id) ? null : p.id)),
+            playerAvatars: players.map((p) => (tempOf(p.id) ? p.avatar || null : null)),
             format,
             settings: draftSettings(),
+          });
+          players.forEach((p, i) => {
+            if (tempOf(p.id)) t.players[i].temp = true;
           });
           S.saveTournament(t);
           careerCache = null;
@@ -982,14 +1113,51 @@ function metBeforeFn(st) {
   };
 }
 
-function champBanner(t, st) {
-  return `<div class="banner champ"><div class="champ-av">${playerAvatar(t, st.champion, 'av-xl')}<span class="trophy" aria-hidden="true">🏆</span></div><div><div class="small">冠軍</div><div class="champ-name">${esc(nameOf(t, st.champion))}</div></div></div>`;
+const MEDAL = { 1: '🥇', 2: '🥈', 3: '🥉' };
+const PLACE_NAME = { 1: '冠軍', 2: '亞軍', 3: '季軍' };
+
+/** 比賽結束：頒獎台（亞軍、冠軍、季軍）＋ 第 4 名之後的完整名次 */
+function podiumBlock(t, st) {
+  const r = st.ranking || [];
+  const at = (place) => r.filter((x) => x.place === place);
+  const slot = (place) => {
+    const list = at(place);
+    if (!list.length) return '';
+    return `<div class="pod pod-${place}">
+      <div class="pod-people">${list
+        .map((x) => `<div class="pod-p">${playerAvatar(t, x.id, place === 1 ? 'av-pod1' : 'av-pod')}<div class="pod-name">${esc(nameOf(t, x.id))}</div></div>`)
+        .join('')}</div>
+      <div class="pod-base"><span class="pod-medal">${MEDAL[place]}</span>${PLACE_NAME[place]}${list.length > 1 ? '・並列' : ''}</div>
+    </div>`;
+  };
+  const rest = r.filter((x) => x.place > 3);
+  return `<section class="result-card">
+    <h2 class="result-title">🏆 比賽結果</h2>
+    <div class="podium">${slot(2)}${slot(1)}${slot(3)}</div>
+    ${
+      rest.length
+        ? `<ol class="rest-rank">${rest.map((x) => `<li>${rankBadge(x.place)}${playerAvatar(t, x.id, 'av-sm')}<span>${esc(nameOf(t, x.id))}</span></li>`).join('')}</ol>`
+        : ''
+    }
+    <a class="link-btn result-more" href="#/t/${t.id}/ranking">查看積分與對戰數據 ›</a>
+  </section>`;
+}
+
+/** 首頁卡片用：前三名一行文字 */
+function topThreeLine(t, st) {
+  const r = st.ranking || [];
+  return [1, 2, 3]
+    .map((pl) => {
+      const names = r.filter((x) => x.place === pl).map((x) => esc(nameOf(t, x.id)));
+      return names.length ? `<span class="t3">${MEDAL[pl]} ${names.join('、')}</span>` : '';
+    })
+    .join('');
 }
 
 function renderMatchesTab(t, st) {
   let banner = '';
   if (st.finished) {
-    banner = champBanner(t, st);
+    banner = podiumBlock(t, st);
   } else if (st.action?.type === 'nextRound') {
     banner = `<div class="banner"><div>第 ${t.swissRound} 輪已全部完成</div><button class="btn primary" data-action="nextRound">產生第 ${st.action.round} 輪配對</button></div>`;
   } else if (st.action?.type === 'startPlayoff') {
@@ -1102,7 +1270,10 @@ function renderInfoTab(t) {
         .map((p) => {
           const info = pinfo(t, p.id);
           const nm = info.rosterId ? `<a class="fr-name link" href="#/players/${info.rosterId}">${esc(info.name)}</a>` : `<span class="fr-name">${esc(info.name)}</span>`;
-          return `<li><span class="seed-no">${p.seed}</span>${avatarPicker(info.name, info.avatar, `data-pavatar="${p.id}"`)}${nm}</li>`;
+          const extra = info.rosterId
+            ? ''
+            : `<span class="tag-temp">${p.temp ? '臨時' : '不在名冊'}</span><button type="button" class="btn small join-btn" data-action="joinRoster" data-pid="${p.id}">加入名冊</button>`;
+          return `<li><span class="seed-no">${p.seed}</span>${avatarPicker(info.name, info.avatar, `data-pavatar="${p.id}"`)}${nm}${extra}</li>`;
         })
         .join('')}</ol></section>
     <section class="card"><label class="label">計分規則（Beyblade X）</label>
@@ -1169,6 +1340,26 @@ function renderTournament(t, tab) {
       removeAvatar: async (el) => {
         await changeTournamentAvatar(t, el.dataset.pavatar, null);
         route();
+      },
+      joinRoster: async (el) => {
+        const p = playerOf(t, el.dataset.pid);
+        const same = S.findPlayerByName(p.name);
+        let rid;
+        if (same) {
+          if (!(await askConfirm(`名冊裡已經有「${same.name}」。要把這場比賽的「${p.name}」連結到他嗎？\n這場的戰績會算進他的生涯戰績。`, { ok: '連結' }))) return;
+          rid = same.id;
+          if (p.avatar && !same.avatar) S.savePlayer({ ...same, avatar: p.avatar });
+        } else {
+          if (!(await askConfirm(`把「${p.name}」加入玩家名冊？\n這場的戰績會算進他的生涯戰績，之後的比賽也可以直接選他。`, { ok: '加入' }))) return;
+          const np = { id: uid(), name: p.name };
+          if (p.avatar) np.avatar = p.avatar;
+          rid = S.savePlayer(np).id;
+        }
+        p.rosterId = rid;
+        delete p.temp;
+        delete p.avatar; // 之後照片以名冊為準
+        save();
+        toast(`「${p.name}」已加入名冊`);
       },
       nextRound: () => {
         T.nextRound(t);
