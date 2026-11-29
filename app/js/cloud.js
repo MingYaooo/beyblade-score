@@ -105,6 +105,16 @@ export function remove(kind, id) {
   return F.deleteDoc(ref(kind, id));
 }
 
+/** 一次刪除多筆：items = [{ kind, id }] */
+export async function removeMany(items) {
+  if (!uid) throw new Error('尚未登入');
+  for (let i = 0; i < items.length; i += 400) {
+    const batch = F.writeBatch(db);
+    for (const { kind, id } of items.slice(i, i + 400)) batch.delete(ref(kind, id));
+    await batch.commit();
+  }
+}
+
 /** 一次寫入多筆（上傳本機資料、匯入備份用） */
 export async function writeMany(items) {
   if (!uid) throw new Error('尚未登入');

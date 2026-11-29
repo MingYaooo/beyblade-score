@@ -209,6 +209,19 @@ export function deletePlayer(id) {
   unpersist('players', id);
 }
 
+/** 清除資料：kinds 例如 ['tournaments'] 或 ['tournaments', 'players'] */
+export async function clearAll(kinds) {
+  const items = kinds.flatMap((kind) => [...state[kind].keys()].map((id) => ({ kind, id })));
+  for (const kind of kinds) state[kind] = new Map();
+  if (state.mode === 'cloud') await cloud.removeMany(items);
+  // 這台裝置的本機副本也一起清掉（避免登出後又看到測試資料）
+  const db = Local.loadLocal();
+  for (const kind of kinds) db[kind] = {};
+  Local.saveLocal(db);
+  emit();
+  return items.length;
+}
+
 // ---------- 備份 / 上傳 ----------
 export function exportAll() {
   return {

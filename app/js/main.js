@@ -1323,6 +1323,13 @@ function renderSettings() {
           <label class="btn block">匯入備份檔<input type="file" accept="application/json,.json" hidden data-import></label>
         </div>
       </section>
+      <section class="card"><label class="label">清除資料</label>
+        <p class="muted small">清除測試用的資料。${st.mode === 'cloud' ? '會同時從雲端刪除，所有登入同一帳號的裝置都會一起清空。' : ''}刪除後無法復原，建議先匯出備份。</p>
+        <div class="stack">
+          <button class="btn block danger" data-action="clearT">刪除所有比賽（保留玩家名冊）</button>
+          <button class="btn block danger" data-action="clearAll">刪除所有比賽和玩家名冊</button>
+        </div>
+      </section>
     </main>`,
     {
       signin: () => S.signIn(),
@@ -1339,6 +1346,27 @@ function renderSettings() {
         } catch (err) {
           toast('上傳失敗：' + err.message);
         }
+      },
+      clearT: async () => {
+        const n = S.listTournaments().length;
+        if (!n) return toast('目前沒有比賽');
+        if (!confirm(`確定要刪除全部 ${n} 場比賽？玩家名冊會保留，但生涯戰績會歸零。`)) return;
+        if (!confirm('再次確認：刪除後無法復原，確定刪除？')) return;
+        await S.clearAll(['tournaments']);
+        careerCache = null;
+        toast(`已刪除 ${n} 場比賽`);
+        route();
+      },
+      clearAll: async () => {
+        const n = S.listTournaments().length;
+        const m = S.listPlayers().length;
+        if (!n && !m) return toast('目前沒有資料');
+        if (!confirm(`確定要刪除全部 ${n} 場比賽和 ${m} 位玩家（含照片）？`)) return;
+        if (!confirm('再次確認：刪除後無法復原，確定刪除？')) return;
+        await S.clearAll(['tournaments', 'players']);
+        careerCache = null;
+        toast('已清除所有資料');
+        route();
       },
       export: () => {
         const d = new Date();
