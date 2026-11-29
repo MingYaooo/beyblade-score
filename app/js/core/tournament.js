@@ -63,13 +63,19 @@ export function estimateMatches(format, n, settings) {
   }
 }
 
-export function createTournament({ name, playerNames, playerAvatars = [], format, settings }, rng = Math.random) {
+/**
+ * playerNames：玩家名字（依名單順序）
+ * playerRosterIds：對應「玩家名冊」的 id（可省略；有的話照片、生涯戰績會連到名冊）
+ */
+export function createTournament({ name, playerNames, playerAvatars = [], playerRosterIds = [], format, settings }, rng = Math.random) {
   if (!FORMATS[format]) throw new Error('未知的賽制');
   const n = playerNames.length;
   if (n < FORMATS[format].minPlayers) throw new Error(`${FORMATS[format].name}至少需要 ${FORMATS[format].minPlayers} 人`);
+  if (n > MAX_PLAYERS) throw new Error(`最多 ${MAX_PLAYERS} 人`);
   const players = playerNames.map((nm, i) => {
     const p = { id: `p${i + 1}`, name: String(nm).trim() || `玩家${i + 1}` };
     if (playerAvatars[i]) p.avatar = playerAvatars[i];
+    if (playerRosterIds[i]) p.rosterId = playerRosterIds[i];
     return p;
   });
   const st = normalizeSettings(format, n, settings);
@@ -214,7 +220,7 @@ export function recordResult(t, matchId, { score1, score2, mode = 'quick', battl
   score2 = Number(score2);
   if (!Number.isInteger(score1) || !Number.isInteger(score2) || score1 < 0 || score2 < 0) throw new Error('分數必須是 0 以上的整數');
   if (score1 === score2) throw new Error('比分不能相同，必須分出勝負');
-  t.results[matchId] = { p1: m.p1, p2: m.p2, score1, score2, winner: score1 > score2 ? m.p1 : m.p2, mode, battles: mode === 'battle' ? battles : [] };
+  t.results[matchId] = { p1: m.p1, p2: m.p2, score1, score2, winner: score1 > score2 ? m.p1 : m.p2, mode, battles: mode === 'battle' ? battles : [], at: Date.now() };
   delete t.live[matchId];
   sanitize(t);
   syncPlayoff(t, matchId);
@@ -233,7 +239,7 @@ export function clearResult(t, matchId) {
 /** 逐局記分進行中（還沒分出勝負）的暫存 */
 export function setLive(t, matchId, battles) {
   const m = findMatch(t, matchId);
-  if (battles.length) t.live[matchId] = { p1: m.p1, p2: m.p2, battles };
+  if (battles.length) t.live[matchId] = { p1: m.p1, p2: m.p2, battles, at: Date.now() };
   else delete t.live[matchId];
   t.updatedAt = Date.now();
 }

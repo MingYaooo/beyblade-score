@@ -1,44 +1,48 @@
-// 存在手機瀏覽器的 localStorage
+// 本機儲存（localStorage）：沒登入雲端時使用，也是上傳到雲端前的資料來源
 
 const KEY = 'beyblade-score:v1';
 
-function load() {
+export function loadLocal() {
   try {
     const raw = localStorage.getItem(KEY);
     const db = raw ? JSON.parse(raw) : null;
-    if (db && typeof db.tournaments === 'object') return db;
+    if (db && typeof db.tournaments === 'object') {
+      db.players ??= {};
+      return db;
+    }
   } catch {
     /* 讀不到就當作空的 */
   }
-  return { tournaments: {} };
+  return { tournaments: {}, players: {} };
 }
 
-function save(db) {
+export function saveLocal(db) {
   try {
     localStorage.setItem(KEY, JSON.stringify(db));
     return true;
   } catch {
-    alert('儲存失敗：瀏覽器可能是無痕模式或空間不足。請記得匯出備份。');
     return false;
   }
 }
 
-export function listTournaments() {
-  return Object.values(load().tournaments).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+export function localCounts() {
+  const db = loadLocal();
+  return { tournaments: Object.keys(db.tournaments).length, players: Object.keys(db.players).length };
 }
 
-export function getTournament(id) {
-  return load().tournaments[id] || null;
+// 小設定（例如：是否選擇本機模式、是否已上傳過）
+export function getFlag(name) {
+  try {
+    return localStorage.getItem(`beyblade-score:${name}`);
+  } catch {
+    return null;
+  }
 }
-
-export function saveTournament(t) {
-  const db = load();
-  db.tournaments[t.id] = t;
-  save(db);
-}
-
-export function deleteTournament(id) {
-  const db = load();
-  delete db.tournaments[id];
-  save(db);
+export function setFlag(name, value) {
+  try {
+    if (value === null) localStorage.removeItem(`beyblade-score:${name}`);
+    else localStorage.setItem(`beyblade-score:${name}`, value);
+  } catch {
+    /* 忽略 */
+  }
 }

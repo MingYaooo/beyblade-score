@@ -1,6 +1,8 @@
 import * as T from './core/tournament.js';
-import * as S from './storage.js';
+import * as S from './store.js';
 import { FINISHES, FINISH_ORDER, scoreFromBattles, battleWinner } from './core/scoring.js';
+import { computeCareers, emptyCareer } from './core/career.js';
+import { uid } from './core/util.js';
 
 const app = document.getElementById('app');
 const BYE = T.BYE;
@@ -10,18 +12,52 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const go = (path) => {
   location.hash = '#' + path;
 };
-const nameOf = (t, id) => {
-  if (id === BYE) return '輪空';
-  if (id === undefined || id === null) return '待定';
-  return t.players.find((p) => p.id === id)?.name ?? '?';
-};
 const fmtDate = (ms) => {
   const d = new Date(ms);
   return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
 };
 const vibrate = () => navigator.vibrate?.(15);
 
-// ---------- 大頭照 ----------
+let toastTimer;
+function toast(msg, ms = 2600) {
+  let el = document.getElementById('toast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'toast';
+    el.className = 'toast';
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), ms);
+}
+
+function download(filename, obj) {
+  const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename.replace(/[\\/:*?"<>|]/g, '_');
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// ---------- 玩家名字 / 照片（優先使用名冊上的最新資料） ----------
+const playerOf = (t, id) => t.players.find((p) => p.id === id);
+function pinfo(t, id) {
+  const p = playerOf(t, id);
+  if (!p) return null;
+  const r = p.rosterId ? S.getPlayer(p.rosterId) : null;
+  return { name: r?.name ?? p.name, avatar: r ? r.avatar : p.avatar, rosterId: r ? r.id : null };
+}
+const nameOf = (t, id) => {
+  if (id === BYE) return '輪空';
+  if (id === undefined || id === null) return '待定';
+  return pinfo(t, id)?.name ?? '?';
+};
+
 const AV_COLORS = ['#ff7a1a', '#3d8bff', '#2fc28a', '#ff3d77', '#a46bff', '#ffb020', '#20b8d0', '#e85d3a'];
 function avatarHtml(name, src, cls = '', fallbackText) {
   if (src) return `<span class="av ${cls}"><img src="${esc(src)}" alt=""></span>`;
@@ -30,12 +66,12 @@ function avatarHtml(name, src, cls = '', fallbackText) {
   for (const ch of String(name || fallbackText || '')) h = (h * 31 + ch.codePointAt(0)) >>> 0;
   return `<span class="av ${cls}" style="background:${AV_COLORS[h % AV_COLORS.length]}">${esc(text)}</span>`;
 }
-const playerOf = (t, id) => t.players.find((p) => p.id === id);
 function playerAvatar(t, id, cls = '') {
-  const p = playerOf(t, id);
+  const p = id && id !== BYE ? pinfo(t, id) : null;
   if (!p) return avatarHtml('', null, `${cls} av-empty`, id === BYE ? '–' : '?');
   return avatarHtml(p.name, p.avatar, cls);
 }
+const rosterAvatar = (p, cls = '') => avatarHtml(p.name, p.avatar, cls);
 
 /** 讀取照片 → 置中裁成正方形、縮成 192px 的 JPEG（約 10KB） */
 async function imageToAvatar(file, size = 192) {
@@ -59,10 +95,10 @@ async function imageToAvatar(file, size = 192) {
   }
 }
 
-function avatarPicker(name, src, dataAttr, fallbackText) {
+function avatarPicker(name, src, dataAttr, fallbackText, size = 'av-md') {
   return `<span class="av-pick">
     <label class="av-label" aria-label="上傳或拍攝大頭照">
-      ${avatarHtml(name, src, 'av-md', fallbackText)}
+      ${avatarHtml(name, src, size, fallbackText)}
       <span class="av-cam" aria-hidden="true">📷</span>
       <input type="file" accept="image/*" hidden ${dataAttr}>
     </label>
@@ -70,6 +106,15 @@ function avatarPicker(name, src, dataAttr, fallbackText) {
   </span>`;
 }
 
+// ---------- 生涯戰績（快取） ----------
+let careerCache = null;
+function careers() {
+  if (!careerCache) careerCache = computeCareers(S.listTournaments());
+  return careerCache;
+}
+const careerOf = (rid) => careers().get(rid) || emptyCareer();
+
+// ---------- 畫面掛載 / 事件 ----------
 let handlers = {};
 function mount(html, h = {}) {
   app.innerHTML = html;
@@ -86,28 +131,57 @@ app.addEventListener('click', (e) => {
 });
 app.addEventListener('input', (e) => handlers['@input']?.(e.target, e));
 app.addEventListener('change', (e) => handlers['@change']?.(e.target, e));
+app.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.dataset?.enter) {
+    e.preventDefault();
+    handlers[e.target.dataset.enter]?.(e.target, e);
+  }
+});
 
-function topbar(title, { back, sub } = {}) {
+function syncDot() {
+  const st = S.status();
+  if (!st.configured) return '';
+  if (st.mode === 'cloud') {
+    const off = st.offline;
+    return `<a class="sync-dot ${off ? 'off' : 'on'}" href="#/settings" title="${off ? '離線中，連線後自動同步' : '已同步到雲端'}">${off ? '離線' : '雲端'}</a>`;
+  }
+  return `<a class="sync-dot local" href="#/settings" title="本機模式">本機</a>`;
+}
+
+function topbar(title, { back, sub, right = '' } = {}) {
   return `<header class="topbar">
     ${back ? `<a class="back" href="#${back}" aria-label="返回">‹</a>` : '<span class="logo" aria-hidden="true"></span>'}
     <div class="tb-title"><h1>${esc(title)}</h1>${sub ? `<small>${esc(sub)}</small>` : ''}</div>
+    ${right}${syncDot()}
   </header>`;
 }
 
 // ---------- 路由 ----------
 let lastPath = null;
+let currentPath = '/';
 function route() {
   const hash = location.hash.replace(/^#/, '') || '/';
   const [path, query] = hash.split('?');
   if (path !== lastPath) window.scrollTo(0, 0);
   lastPath = path;
+  currentPath = path;
   const parts = path.split('/').filter(Boolean);
+  document.body.classList.toggle('is-live', parts[0] === 't' && parts[2] === 'live');
   try {
+    // 登入 / 載入中
+    const st = S.status();
+    if (st.configured && !st.authReady) return renderLoading('正在確認登入狀態…');
+    if (st.configured && !st.user && !st.localChosen) return renderLogin();
+    if (!st.ready) return renderLoading('正在載入雲端資料…');
+
     if (parts[0] === 'new') return renderCreate(new URLSearchParams(query || ''));
+    if (parts[0] === 'players') return parts[1] ? renderPlayer(parts[1]) : renderRoster();
+    if (parts[0] === 'settings') return renderSettings();
     if (parts[0] === 't' && parts[1]) {
       const t = S.getTournament(parts[1]);
-      if (!t) return go('/');
+      if (!t) return renderMissing();
       if (parts[2] === 'm' && parts[3]) return renderMatch(t, parts[3]);
+      if (parts[2] === 'live') return renderLive(t);
       return renderTournament(t, parts[2] || 'matches');
     }
     renderHome();
@@ -118,6 +192,36 @@ function route() {
 }
 window.addEventListener('hashchange', route);
 
+function renderLoading(text) {
+  mount(`<main class="page center-screen"><div class="spinner" aria-hidden="true"></div><p class="muted">${esc(text)}</p></main>`);
+}
+
+function renderMissing() {
+  mount(`${topbar('找不到比賽', { back: '/' })}<main class="page"><div class="empty">這場比賽不存在，可能已被刪除，或還在同步中。</div></main>`);
+}
+
+function renderLogin() {
+  const st = S.status();
+  mount(
+    `<main class="page center-screen login">
+      <span class="logo big" aria-hidden="true"></span>
+      <h1>陀螺賽事計分</h1>
+      <p class="muted">登入後，比賽與玩家名冊會存在雲端，<br>手機和電腦可以即時同步。</p>
+      ${st.error ? `<p class="error">${esc(st.error)}</p>` : ''}
+      <button class="btn primary block big" data-action="signin">使用 Google 帳號登入</button>
+      <button class="btn ghost block" data-action="local">先使用本機模式</button>
+      <p class="muted small">本機模式的資料只存在這台裝置，之後登入時會自動上傳。</p>
+    </main>`,
+    {
+      signin: () => S.signIn(),
+      local: () => {
+        S.chooseLocal();
+        route();
+      },
+    },
+  );
+}
+
 // ---------- 首頁 ----------
 function tournamentStatus(t) {
   const st = T.getState(t);
@@ -127,44 +231,214 @@ function tournamentStatus(t) {
 }
 
 function renderHome() {
+  const st = S.status();
   const list = S.listTournaments();
   const cards = list
     .map((t) => {
       const s = tournamentStatus(t);
+      const avs = t.players
+        .slice(0, 6)
+        .map((p) => playerAvatar(t, p.id, 'av-xs'))
+        .join('');
       return `<a class="card t-card" href="#/t/${t.id}">
         <div class="t-card-main">
           <div class="t-name">${esc(t.name)}</div>
           <div class="muted small">${T.FORMATS[t.format].name}・${t.players.length} 人・${fmtDate(t.createdAt)}</div>
+          <div class="av-stack">${avs}${t.players.length > 6 ? `<span class="muted small">+${t.players.length - 6}</span>` : ''}</div>
         </div>
         <span class="chip ${s.done ? 'chip-done' : 'chip-live'}">${esc(s.text)}</span>
       </a>`;
     })
     .join('');
+  const note =
+    st.mode === 'cloud'
+      ? `已登入 ${esc(st.user.email || st.user.name || '')}，資料會即時同步到雲端。`
+      : st.configured
+        ? '目前是本機模式，資料只存在這台裝置。到「同步與備份」可以登入雲端。'
+        : '資料儲存在這台裝置的瀏覽器中，換裝置前請先匯出備份。';
   mount(
     `${topbar('陀螺賽事計分')}
     <main class="page">
-      <a class="btn primary block big" href="#/new">＋ 建立新比賽</a>
+      <a class="btn primary block big" href="#/new?fresh">＋ 建立新比賽</a>
+      <div class="row2 home-nav">
+        <a class="btn" href="#/players">👥 玩家名冊</a>
+        <a class="btn" href="#/settings">☁ 同步與備份</a>
+      </div>
       <h2 class="section-title">我的比賽</h2>
       ${cards || '<div class="empty">還沒有比賽，按上面的按鈕建立第一場吧！</div>'}
-      <div class="home-tools">
-        <label class="btn ghost">匯入備份<input type="file" accept="application/json,.json" hidden data-import></label>
+      <p class="muted small center">${note}</p>
+    </main>`,
+  );
+}
+
+// ---------- 玩家名冊 ----------
+let newPlayerDraft = { name: '', avatar: null };
+
+function addPlayerForm(prefix = 'np') {
+  return `<div class="add-row">
+    ${avatarPicker(newPlayerDraft.name, newPlayerDraft.avatar, `data-${prefix}-avatar`, '+')}
+    <input type="text" maxlength="20" placeholder="新玩家名字" value="${esc(newPlayerDraft.name)}" data-${prefix}-name data-enter="addPlayer" enterkeyhint="done">
+    <button type="button" class="btn primary small" data-action="addPlayer">新增</button>
+  </div>`;
+}
+
+/** 新增玩家表單的共用事件；onAdded(player) 在新增成功後呼叫 */
+function addPlayerHandlers(rerender, onAdded, prefix = 'np') {
+  return {
+    input: (el) => {
+      if (el.matches(`[data-${prefix}-name]`)) newPlayerDraft.name = el.value;
+    },
+    change: async (el) => {
+      if (!el.matches(`[data-${prefix}-avatar]`) || !el.files?.[0]) return false;
+      try {
+        newPlayerDraft.avatar = await imageToAvatar(el.files[0]);
+      } catch (err) {
+        alert(err.message);
+      }
+      rerender();
+      return true;
+    },
+    removeAvatar: (el) => {
+      if (!el.matches(`[data-${prefix}-avatar]`)) return false;
+      newPlayerDraft.avatar = null;
+      rerender();
+      return true;
+    },
+    add: () => {
+      const name = (app.querySelector(`[data-${prefix}-name]`)?.value || '').trim();
+      if (!name) return toast('請輸入名字');
+      try {
+        const p = S.savePlayer({ id: uid(), name, avatar: newPlayerDraft.avatar || undefined });
+        newPlayerDraft = { name: '', avatar: null };
+        careerCache = null;
+        onAdded?.(p);
+        rerender();
+        toast(`已新增「${p.name}」`);
+        app.querySelector(`[data-${prefix}-name]`)?.focus();
+      } catch (err) {
+        toast(err.message);
+      }
+    },
+  };
+}
+
+function renderRoster() {
+  const players = S.listPlayers();
+  const rows = players
+    .map((p) => {
+      const c = careerOf(p.id);
+      return `<a class="card p-row" href="#/players/${p.id}">
+        ${rosterAvatar(p, 'av-md')}
+        <div class="p-main"><div class="p-name">${esc(p.name)}</div>
+          <div class="muted small">${c.entered ? `${c.entered} 場比賽・${c.wins} 勝 ${c.losses} 敗` : '還沒有比賽紀錄'}</div></div>
+        ${c.titles ? `<span class="chip chip-done">🏆 × ${c.titles}</span>` : ''}
+      </a>`;
+    })
+    .join('');
+  const ap = addPlayerHandlers(renderRoster);
+  mount(
+    `${topbar('玩家名冊', { back: '/', sub: `${players.length} 位玩家` })}
+    <main class="page">
+      <section class="card"><label class="label">新增玩家</label>${addPlayerForm()}
+        <p class="muted small">點頭像可以拍照或選照片。</p></section>
+      ${rows || '<div class="empty">名冊還是空的，先新增幾位玩家吧！</div>'}
+    </main>`,
+    {
+      '@input': (el) => ap.input(el),
+      '@change': (el) => ap.change(el),
+      removeAvatar: (el) => ap.removeAvatar(el),
+      addPlayer: () => ap.add(),
+    },
+  );
+}
+
+function renderPlayer(id) {
+  const p = S.getPlayer(id);
+  if (!p) {
+    mount(`${topbar('找不到玩家', { back: '/players' })}<main class="page"><div class="empty">這位玩家不存在或已被刪除。</div></main>`);
+    return;
+  }
+  const c = careerOf(id);
+  const played = c.wins + c.losses;
+  const rate = played ? Math.round((c.wins / played) * 100) : null;
+  const stat = (label, value, sub = '') => `<div class="stat"><div class="stat-v">${value}</div><div class="stat-l">${label}</div>${sub ? `<div class="muted small">${sub}</div>` : ''}</div>`;
+  const finRows = FINISH_ORDER.map((k) => {
+    const mine = c.finishes[k];
+    const theirs = c.conceded[k];
+    const max = Math.max(1, ...FINISH_ORDER.map((x) => Math.max(c.finishes[x], c.conceded[x])));
+    return `<div class="fin-row"><span class="fin fin-${k}">${FINISHES[k].name}</span>
+      <div class="fin-bars"><div class="bar mine" style="width:${(mine / max) * 100}%"></div><div class="bar theirs" style="width:${(theirs / max) * 100}%"></div></div>
+      <span class="fin-num"><b>${mine}</b> / <span class="muted">${theirs}</span></span></div>`;
+  }).join('');
+  const history = c.history
+    .map(
+      (h) => `<a class="card h-row" href="#/t/${h.tournamentId}">
+      ${h.place ? rankBadge(h.place) : '<span class="rank">–</span>'}
+      <div class="p-main"><div class="p-name">${esc(h.name)}</div><div class="muted small">${fmtDate(h.createdAt)}・${esc(h.format)}・${h.players} 人</div></div>
+      <span class="muted small">${h.finished ? '' : '進行中・'}${h.wins} 勝 ${h.losses} 敗</span></a>`,
+    )
+    .join('');
+
+  mount(
+    `${topbar(p.name, { back: '/players', sub: '玩家資料' })}
+    <main class="page">
+      <section class="card profile">
+        ${avatarPicker(p.name, p.avatar, 'data-pavatar', undefined, 'av-xxl')}
+        <div class="profile-name">
+          <input type="text" maxlength="20" value="${esc(p.name)}" data-pname data-enter="rename">
+          <button class="btn small" data-action="rename">儲存名字</button>
+        </div>
+      </section>
+      <h2 class="section-title">生涯戰績</h2>
+      <div class="stat-grid">
+        ${stat('參加比賽', c.entered)}
+        ${stat('冠軍', c.titles)}
+        ${stat('前三名', c.podiums)}
+        ${stat('最佳名次', c.bestPlace ? `第 ${c.bestPlace} 名` : '–')}
+        ${stat('對戰勝敗', `${c.wins}-${c.losses}`, rate === null ? '' : `勝率 ${rate}%`)}
+        ${stat('得分 / 失分', `${c.pf} / ${c.pa}`)}
       </div>
-      <p class="muted small center">資料儲存在這支手機的瀏覽器中，換手機前請先匯出備份。</p>
+      <h2 class="section-title">終結方式 <span class="muted small">（打出 / 被打，只計逐局記分的比賽）</span></h2>
+      <section class="card">${finRows}</section>
+      <h2 class="section-title">參賽紀錄</h2>
+      ${history || '<div class="empty">還沒有比賽紀錄</div>'}
+      <div class="stack"><button class="btn block danger" data-action="delete">從名冊刪除</button></div>
     </main>`,
     {
       '@change': async (el) => {
-        if (!el.matches('[data-import]') || !el.files?.[0]) return;
+        if (!el.matches('[data-pavatar]') || !el.files?.[0]) return;
         try {
-          const t = JSON.parse(await el.files[0].text());
-          if (!t || !Array.isArray(t.players) || !Array.isArray(t.defs) || !T.FORMATS[t.format]) throw new Error('格式不正確');
-          t.results ??= {};
-          t.live ??= {};
-          if (S.getTournament(t.id) && !confirm(`已經有「${t.name}」，要覆蓋嗎？`)) return;
-          S.saveTournament(t);
-          go(`/t/${t.id}`);
+          S.savePlayer({ ...p, avatar: await imageToAvatar(el.files[0]) });
         } catch (err) {
-          alert('匯入失敗：' + err.message);
+          alert(err.message);
         }
+        route();
+      },
+      removeAvatar: () => {
+        const { avatar, ...rest } = p;
+        S.savePlayer(rest);
+        route();
+      },
+      rename: () => {
+        const name = app.querySelector('[data-pname]').value.trim();
+        if (!name || name === p.name) return;
+        try {
+          S.savePlayer({ ...p, name });
+          toast('名字已更新');
+          app.querySelector('[data-pname]').blur();
+          route();
+        } catch (err) {
+          toast(err.message);
+        }
+      },
+      delete: () => {
+        const msg = c.entered
+          ? `確定要從名冊刪除「${p.name}」？\n他參加過的 ${c.entered} 場比賽會保留名字，但照片和生涯戰績會移除。`
+          : `確定要從名冊刪除「${p.name}」？`;
+        if (!confirm(msg)) return;
+        S.deletePlayer(id);
+        careerCache = null;
+        go('/players');
       },
     },
   );
@@ -177,9 +451,7 @@ function newDraft(params) {
   const d = new Date();
   const base = {
     name: `陀螺比賽 ${d.getMonth() + 1}/${d.getDate()}`,
-    count: 8,
-    names: [],
-    avatars: [],
+    selected: [],
     format: null,
     winPoints: 4,
     finalWinPoints: 4,
@@ -193,10 +465,9 @@ function newDraft(params) {
   if (from) {
     const ordered = [...from.players].sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)));
     Object.assign(base, {
-      count: ordered.length,
-      names: ordered.map((p) => p.name),
-      avatars: ordered.map((p) => p.avatar || null),
+      selected: ordered.map((p) => p.rosterId).filter((rid) => rid && S.getPlayer(rid)),
       format: from.format,
+      formatChosen: true,
       ...from.settings,
       swissRounds: null,
     });
@@ -208,7 +479,7 @@ function draftSettings() {
   return {
     winPoints: draft.winPoints,
     finalWinPoints: draft.finalWinPoints,
-    swissRounds: draft.swissRounds ?? T.defaultSwissRounds(draft.count),
+    swissRounds: draft.swissRounds ?? T.defaultSwissRounds(Math.max(2, draft.selected.length)),
     topCut: draft.topCut,
     grandFinalReset: draft.grandFinalReset,
     seeding: draft.seeding,
@@ -229,26 +500,37 @@ function pointChips(field, value) {
 function renderCreate(params) {
   if (!draft || params.get('fresh') !== null || params.get('from')) {
     draft = newDraft(params);
+    newPlayerDraft = { name: '', avatar: null };
     if (params.toString()) history.replaceState(null, '', '#/new');
   }
-  const n = draft.count;
-  while (draft.names.length < n) draft.names.push('');
-  const rec = T.recommendFormat(n);
-  const format = draft.format && n >= T.FORMATS[draft.format].minPlayers ? draft.format : rec;
+  // 名冊中已被刪除的玩家從選取中移除
+  draft.selected = draft.selected.filter((rid) => S.getPlayer(rid));
+  const n = draft.selected.length;
+  const rec = T.recommendFormat(Math.max(2, n));
+  // 還沒手動選過賽制時，跟著人數推薦走
+  const format = draft.formatChosen && draft.format ? draft.format : rec;
   draft.format = format;
-  const s = T.normalizeSettings(format, n, draftSettings());
+  const s = T.normalizeSettings(format, Math.max(2, n), draftSettings());
   draft.topCut = s.topCut;
 
-  const nameInputs = Array.from({ length: n }, (_, i) => `<div class="name-row">${avatarPicker(draft.names[i], draft.avatars[i], `data-avatar="${i}"`, String(i + 1))}
-      <input type="text" maxlength="20" enterkeyhint="next" placeholder="玩家 ${i + 1}" value="${esc(draft.names[i])}" data-name="${i}"></div>`).join('');
+  const roster = S.listPlayers();
+  const pickGrid = roster
+    .map((p) => {
+      const idx = draft.selected.indexOf(p.id);
+      return `<button type="button" class="pick ${idx >= 0 ? 'on' : ''}" data-action="toggle" data-id="${p.id}">
+        ${rosterAvatar(p, 'av-md')}<span class="pick-name">${esc(p.name)}</span>
+        ${idx >= 0 ? `<span class="pick-no">${idx + 1}</span>` : ''}
+      </button>`;
+    })
+    .join('');
 
   const formatCards = Object.values(T.FORMATS)
     .map((f) => {
-      const disabled = n < f.minPlayers;
-      const est = T.estimateMatches(f.key, n, { ...draftSettings(), topCut: f.key === format ? s.topCut : 0 });
-      const estText = est.max && est.max !== est.min ? `約 ${est.min}–${est.max} 場` : `約 ${est.min} 場`;
+      const disabled = n > 0 && n < f.minPlayers;
+      const est = T.estimateMatches(f.key, Math.max(2, n), { ...draftSettings(), topCut: f.key === format ? s.topCut : 0 });
+      const estText = n < 2 ? '' : est.max && est.max !== est.min ? `約 ${est.min}–${est.max} 場` : `約 ${est.min} 場`;
       return `<button type="button" class="fmt ${f.key === format ? 'on' : ''}" ${disabled ? 'disabled' : ''} data-action="format" data-value="${f.key}">
-        <div class="fmt-head"><b>${f.name}</b>${f.key === rec ? '<span class="badge">推薦</span>' : ''}<span class="muted small fmt-est">${disabled ? `需 ${f.minPlayers} 人以上` : estText}</span></div>
+        <div class="fmt-head"><b>${f.name}</b>${n >= 2 && f.key === rec ? '<span class="badge">推薦</span>' : ''}<span class="muted small fmt-est">${disabled ? `需 ${f.minPlayers} 人以上` : estText}</span></div>
         <div class="small muted">${f.desc}</div>
       </button>`;
     })
@@ -259,7 +541,7 @@ function renderCreate(params) {
 
   let extra = '';
   if (format === 'swiss') {
-    extra += `<div class="field"><label>瑞士制輪數 <span class="muted small">（建議 ${T.defaultSwissRounds(n)} 輪）</span></label>
+    extra += `<div class="field"><label>瑞士制輪數 <span class="muted small">（建議 ${T.defaultSwissRounds(Math.max(2, n))} 輪）</span></label>
       <div class="stepper"><button type="button" data-action="rounds" data-d="-1">−</button><output>${s.swissRounds}</output><button type="button" data-action="rounds" data-d="1">＋</button></div></div>`;
   }
   if (T.isLeague(format)) {
@@ -267,7 +549,7 @@ function renderCreate(params) {
       [0, '不接'],
       [2, '前 2 名冠軍戰'],
       [4, '前 4 名淘汰賽'],
-    ].filter(([v]) => v < n);
+    ].filter(([v]) => v === 0 || v < n);
     extra += `<div class="field"><label>打完後接淘汰賽決冠軍</label><div class="chips">
       ${opts.map(([v, l]) => `<button type="button" class="chip-btn ${s.topCut === v ? 'on' : ''}" data-action="set" data-field="topCut" data-value="${v}">${l}</button>`).join('')}
       </div></div>`;
@@ -280,6 +562,11 @@ function renderCreate(params) {
       <input type="checkbox" class="switch" ${s.grandFinalReset ? 'checked' : ''} data-toggle="grandFinalReset"></label></div>`;
   }
 
+  const rerender = () => renderCreate(new URLSearchParams());
+  const ap = addPlayerHandlers(rerender, (p) => {
+    if (draft.selected.length < T.MAX_PLAYERS) draft.selected.push(p.id);
+  });
+
   mount(
     `${topbar('建立新比賽', { back: '/' })}
     <main class="page create">
@@ -289,15 +576,17 @@ function renderCreate(params) {
 
       <section class="card">
         <div class="field-head">
-          <label>玩家人數</label>
-          <div class="stepper"><button type="button" data-action="count" data-d="-1" ${n <= T.MIN_PLAYERS ? 'disabled' : ''}>−</button><output>${n}</output><button type="button" data-action="count" data-d="1" ${n >= T.MAX_PLAYERS ? 'disabled' : ''}>＋</button></div>
+          <label>參賽玩家 <span class="sel-count ${n > T.MAX_PLAYERS ? 'over' : ''}">${n} / ${T.MAX_PLAYERS}</span></label>
+          ${n ? '<button type="button" class="link-btn" data-action="clearSel">清除選取</button>' : ''}
         </div>
-        <div class="names">${nameInputs}</div>
-        <button type="button" class="link-btn" data-action="togglePaste">${draft.pasteOpen ? '收起' : '一次貼上整份名單'}</button>
+        <p class="muted small">點選要參加的玩家，數字是名單順序${s.seeding === 'order' ? '（＝種子順序）' : ''}。</p>
+        ${roster.length ? `<div class="pick-grid">${pickGrid}</div>` : '<div class="empty small">名冊還是空的，用下面的欄位新增玩家。</div>'}
+        <div class="add-block">${addPlayerForm()}</div>
+        <button type="button" class="link-btn" data-action="togglePaste">${draft.pasteOpen ? '收起' : '一次貼上多個名字'}</button>
         ${
           draft.pasteOpen
-            ? `<div class="paste"><textarea rows="5" placeholder="每行一個名字（或用逗號分隔），最多 ${T.MAX_PLAYERS} 人" data-paste></textarea>
-          <button type="button" class="btn small" data-action="applyPaste">套用名單</button></div>`
+            ? `<div class="paste"><textarea rows="4" placeholder="每行一個名字（或用逗號分隔）。名冊裡沒有的人會自動新增。" data-paste></textarea>
+          <button type="button" class="btn small" data-action="applyPaste">加入並選取</button></div>`
             : ''
         }
       </section>
@@ -313,50 +602,55 @@ function renderCreate(params) {
         ${extra}
         <div class="field"><label>對戰順序 / 種子</label><div class="chips">
           <button type="button" class="chip-btn ${s.seeding === 'random' ? 'on' : ''}" data-action="set" data-field="seeding" data-value="random">隨機抽籤</button>
-          <button type="button" class="chip-btn ${s.seeding === 'order' ? 'on' : ''}" data-action="set" data-field="seeding" data-value="order">照名單順序</button>
+          <button type="button" class="chip-btn ${s.seeding === 'order' ? 'on' : ''}" data-action="set" data-field="seeding" data-value="order">照選取順序</button>
         </div>
-        <p class="muted small">${s.seeding === 'order' ? '名單第 1 位為 1 號種子，淘汰賽中高種子較晚相遇。' : '開始時隨機決定對戰順序。'}</p></div>
+        <p class="muted small">${s.seeding === 'order' ? '第 1 個選的人是 1 號種子，淘汰賽中高種子較晚相遇。' : '開始時隨機決定對戰順序。'}</p></div>
       </section>
 
       <p class="error" data-error hidden></p>
-      <button type="button" class="btn primary block big" data-action="start">開始比賽</button>
+      <button type="button" class="btn primary block big" data-action="start" ${n < 2 ? 'disabled' : ''}>${n < 2 ? '請至少選 2 位玩家' : `開始比賽（${n} 人）`}</button>
     </main>`,
     {
       '@input': (el) => {
-        if (el.dataset.name !== undefined) draft.names[Number(el.dataset.name)] = el.value;
-        else if (el.dataset.fieldText) draft[el.dataset.fieldText] = el.value;
+        if (el.dataset.fieldText) draft[el.dataset.fieldText] = el.value;
+        else ap.input(el);
       },
       '@change': async (el) => {
-        if (el.dataset.avatar !== undefined && el.files?.[0]) {
-          try {
-            draft.avatars[Number(el.dataset.avatar)] = await imageToAvatar(el.files[0]);
-          } catch (err) {
-            alert(err.message);
-          }
-          renderCreate(new URLSearchParams());
-        } else if (el.dataset.custom) {
+        if (await ap.change(el)) return;
+        if (el.dataset.custom) {
           const v = parseInt(el.value, 10);
           if (v >= 1 && v <= 99) {
             draft[el.dataset.custom] = v;
             if (el.dataset.custom === 'winPoints' && !hasFinal) draft.finalWinPoints = v;
           }
-          renderCreate(new URLSearchParams());
+          rerender();
         } else if (el.dataset.toggle) {
           draft[el.dataset.toggle] = el.checked;
         }
       },
-      count: (el) => {
-        draft.count = Math.min(T.MAX_PLAYERS, Math.max(T.MIN_PLAYERS, n + Number(el.dataset.d)));
+      removeAvatar: (el) => ap.removeAvatar(el),
+      addPlayer: () => ap.add(),
+      toggle: (el) => {
+        const id = el.dataset.id;
+        const i = draft.selected.indexOf(id);
+        if (i >= 0) draft.selected.splice(i, 1);
+        else if (draft.selected.length >= T.MAX_PLAYERS) return toast(`最多 ${T.MAX_PLAYERS} 人`);
+        else draft.selected.push(id);
         draft.swissRounds = null;
-        renderCreate(new URLSearchParams());
+        rerender();
+      },
+      clearSel: () => {
+        draft.selected = [];
+        rerender();
       },
       rounds: (el) => {
-        draft.swissRounds = Math.min(T.maxSwissRounds(n), Math.max(1, s.swissRounds + Number(el.dataset.d)));
-        renderCreate(new URLSearchParams());
+        draft.swissRounds = Math.min(T.maxSwissRounds(Math.max(2, n)), Math.max(1, s.swissRounds + Number(el.dataset.d)));
+        rerender();
       },
       format: (el) => {
         draft.format = el.dataset.value;
-        renderCreate(new URLSearchParams());
+        draft.formatChosen = true;
+        rerender();
       },
       set: (el) => {
         const f = el.dataset.field;
@@ -364,43 +658,50 @@ function renderCreate(params) {
         draft[f] = f === 'seeding' ? v : Number(v);
         // 一般分數調整時，冠軍戰分數若原本相同就一起跟著變
         if (f === 'winPoints' && draft.finalWinPoints === s.winPoints) draft.finalWinPoints = Number(v);
-        renderCreate(new URLSearchParams());
-      },
-      removeAvatar: (el) => {
-        draft.avatars[Number(el.dataset.avatar)] = null;
-        renderCreate(new URLSearchParams());
+        rerender();
       },
       togglePaste: () => {
         draft.pasteOpen = !draft.pasteOpen;
-        renderCreate(new URLSearchParams());
+        rerender();
       },
       applyPaste: () => {
-        const txt = app.querySelector('[data-paste]').value;
-        const list = txt
-          .split(/[\n,，、]+/)
-          .map((x) => x.trim())
-          .filter(Boolean)
-          .slice(0, T.MAX_PLAYERS);
-        if (list.length < T.MIN_PLAYERS) return alert(`至少需要 ${T.MIN_PLAYERS} 個名字`);
-        draft.names = list;
-        draft.count = list.length;
-        draft.swissRounds = null;
+        const names = [
+          ...new Set(
+            app
+              .querySelector('[data-paste]')
+              .value.split(/[\n,，、]+/)
+              .map((x) => x.trim())
+              .filter(Boolean),
+          ),
+        ];
+        let added = 0;
+        for (const name of names) {
+          let p = S.findPlayerByName(name);
+          if (!p) {
+            p = S.savePlayer({ id: uid(), name });
+            added++;
+          }
+          if (!draft.selected.includes(p.id) && draft.selected.length < T.MAX_PLAYERS) draft.selected.push(p.id);
+        }
+        careerCache = null;
         draft.pasteOpen = false;
-        renderCreate(new URLSearchParams());
+        draft.swissRounds = null;
+        toast(added ? `新增 ${added} 位玩家到名冊` : '已選取');
+        rerender();
       },
       start: () => {
-        const names = draft.names.slice(0, n).map((x, i) => x.trim() || `玩家${i + 1}`);
-        const dup = names.find((x, i) => names.indexOf(x) !== i);
         const errEl = app.querySelector('[data-error]');
-        if (dup) {
-          errEl.textContent = `名字「${dup}」重複了，請改成不同的名字。`;
-          errEl.hidden = false;
-          errEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          return;
-        }
+        const players = draft.selected.map((rid) => S.getPlayer(rid)).filter(Boolean);
         try {
-          const t = T.createTournament({ name: draft.name, playerNames: names, playerAvatars: draft.avatars.slice(0, n), format, settings: draftSettings() });
+          const t = T.createTournament({
+            name: draft.name,
+            playerNames: players.map((p) => p.name),
+            playerRosterIds: players.map((p) => p.id),
+            format,
+            settings: draftSettings(),
+          });
           S.saveTournament(t);
+          careerCache = null;
           draft = null;
           go(`/t/${t.id}`);
         } catch (err) {
@@ -507,14 +808,31 @@ function groupMatches(t, list) {
   return groups;
 }
 
+function metBeforeFn(st) {
+  const order = new Map(st.matches.map((m, i) => [m.id, i]));
+  const pairKey = (m) => [m.p1, m.p2].sort().join('|');
+  return (m) => {
+    if (!m.p1 || !m.p2 || m.p1 === BYE || m.p2 === BYE) return 0;
+    const k = pairKey(m);
+    return st.matches.filter((x) => x.id !== m.id && x.status === 'done' && order.get(x.id) < order.get(m.id) && pairKey(x) === k).length;
+  };
+}
+
+function champBanner(t, st) {
+  return `<div class="banner champ"><div class="champ-av">${playerAvatar(t, st.champion, 'av-xl')}<span class="trophy" aria-hidden="true">🏆</span></div><div><div class="small">冠軍</div><div class="champ-name">${esc(nameOf(t, st.champion))}</div></div></div>`;
+}
+
 function renderMatchesTab(t, st) {
   let banner = '';
   if (st.finished) {
-    banner = `<div class="banner champ"><div class="champ-av">${playerAvatar(t, st.champion, 'av-xl')}<span class="trophy" aria-hidden="true">🏆</span></div><div><div class="small">冠軍</div><div class="champ-name">${esc(nameOf(t, st.champion))}</div></div></div>`;
+    banner = champBanner(t, st);
   } else if (st.action?.type === 'nextRound') {
     banner = `<div class="banner"><div>第 ${t.swissRound} 輪已全部完成</div><button class="btn primary" data-action="nextRound">產生第 ${st.action.round} 輪配對</button></div>`;
   } else if (st.action?.type === 'startPlayoff') {
-    const top = st.standings.slice(0, st.action.count).map((r) => esc(r.name)).join('、');
+    const top = st.standings
+      .slice(0, st.action.count)
+      .map((r) => esc(nameOf(t, r.id)))
+      .join('、');
     banner = `<div class="banner"><div>${T.FORMATS[t.format].name}已結束，前 ${st.action.count} 名：${top}</div><button class="btn primary" data-action="playoff">進入${st.action.count === 2 ? '冠軍戰' : '淘汰賽'}</button></div>`;
   } else if (t.format === 'swiss') {
     banner = `<div class="progress muted small">第 ${t.swissRound} / ${t.settings.swissRounds} 輪・本輪還有 ${st.readyCount} 場</div>`;
@@ -531,15 +849,7 @@ function renderMatchesTab(t, st) {
     groups = groupMatches(t, st.main);
   }
 
-  // 之前是否已交手過（依比賽順序計算）
-  const order = new Map(st.matches.map((m, i) => [m.id, i]));
-  const pairKey = (m) => [m.p1, m.p2].sort().join('|');
-  const metBefore = (m) => {
-    if (!m.p1 || !m.p2 || m.p1 === BYE || m.p2 === BYE) return 0;
-    const k = pairKey(m);
-    return st.matches.filter((x) => x.id !== m.id && x.status === 'done' && order.get(x.id) < order.get(m.id) && pairKey(x) === k).length;
-  };
-
+  const metBefore = metBeforeFn(st);
   // 積分循環：已打完的輪次預設收合
   const html = groups
     .map((g) => {
@@ -555,6 +865,20 @@ function renderMatchesTab(t, st) {
 function rankBadge(place) {
   const cls = place === 1 ? 'gold' : place === 2 ? 'silver' : place === 3 ? 'bronze' : '';
   return `<span class="rank ${cls}">${place}</span>`;
+}
+
+function standingsTable(t, st, { compact = false } = {}) {
+  const swiss = t.format === 'swiss';
+  return `<div class="table-wrap"><table class="standings"><thead><tr>
+      <th>#</th><th class="l">玩家</th><th>勝-敗</th>${swiss ? '<th>Buchholz</th>' : ''}${compact ? '' : '<th>得分</th><th>失分</th>'}<th>淨勝</th>
+    </tr></thead><tbody>
+    ${st.standings
+      .map(
+        (r) =>
+          `<tr><td>${r.rank}</td><td class="l"><span class="tn">${playerAvatar(t, r.id, compact ? 'av-sm' : 'av-xs')}${esc(nameOf(t, r.id))}</span>${r.byes && !compact ? ' <span class="muted small">(輪空)</span>' : ''}</td><td>${r.wins}-${r.losses}</td>${swiss ? `<td>${r.buchholz}</td>` : ''}${compact ? '' : `<td>${r.pf}</td><td>${r.pa}</td>`}<td>${r.diff > 0 ? '+' : ''}${r.diff}</td></tr>`,
+      )
+      .join('')}
+    </tbody></table></div>`;
 }
 
 function renderRankingTab(t, st) {
@@ -574,15 +898,7 @@ function renderRankingTab(t, st) {
   if (st.standings) {
     const swiss = t.format === 'swiss';
     html += `<h2 class="section-title">${st.ranking && t.settings.topCut ? `${T.FORMATS[t.format].name}積分表` : '積分表'}</h2>
-      <div class="table-wrap"><table class="standings"><thead><tr>
-        <th>#</th><th class="l">玩家</th><th>勝-敗</th>${swiss ? '<th>Buchholz</th>' : ''}<th>得分</th><th>失分</th><th>淨勝</th>
-      </tr></thead><tbody>
-      ${st.standings
-        .map(
-          (r) => `<tr><td>${r.rank}</td><td class="l"><span class="tn">${playerAvatar(t, r.id, 'av-xs')}${esc(r.name)}</span>${r.byes ? ' <span class="muted small">(輪空)</span>' : ''}</td><td>${r.wins}-${r.losses}</td>${swiss ? `<td>${r.buchholz}</td>` : ''}<td>${r.pf}</td><td>${r.pa}</td><td>${r.diff > 0 ? '+' : ''}${r.diff}</td></tr>`,
-        )
-        .join('')}
-      </tbody></table></div>
+      ${standingsTable(t, st)}
       <p class="muted small">排名依序比較：${swiss ? '勝場 → Buchholz（所有對手的勝場加總）→ 淨勝分 → 直接對戰' : '勝場 → 淨勝分 → 總得分 → 直接對戰'}。輪空算一勝，不計得失分。</p>`;
   } else {
     if (!st.ranking) {
@@ -594,7 +910,7 @@ function renderRankingTab(t, st) {
     }
     const rows = [...st.stats.values()].sort((a, b) => b.wins - a.wins || b.pf - b.pa - (a.pf - a.pa));
     html += `<h2 class="section-title">對戰數據</h2><div class="table-wrap"><table class="standings"><thead><tr><th class="l">玩家</th><th>勝-敗</th><th>得分</th><th>失分</th><th>淨勝</th></tr></thead><tbody>
-      ${rows.map((r) => `<tr><td class="l"><span class="tn">${playerAvatar(t, r.id, 'av-xs')}${esc(r.name)}</span></td><td>${r.wins}-${r.losses}</td><td>${r.pf}</td><td>${r.pa}</td><td>${r.diff > 0 ? '+' : ''}${r.diff}</td></tr>`).join('')}
+      ${rows.map((r) => `<tr><td class="l"><span class="tn">${playerAvatar(t, r.id, 'av-xs')}${esc(nameOf(t, r.id))}</span></td><td>${r.wins}-${r.losses}</td><td>${r.pf}</td><td>${r.pa}</td><td>${r.diff > 0 ? '+' : ''}${r.diff}</td></tr>`).join('')}
       </tbody></table></div>`;
   }
   return html;
@@ -609,26 +925,50 @@ function renderInfoTab(t) {
   ];
   if (t.format === 'swiss') rows.push(['輪數', `${s.swissRounds} 輪`]);
   if (T.isLeague(t.format)) rows.push(['決賽', s.topCut ? `前 ${s.topCut} 名淘汰賽` : '不接']);
-  if (t.format !== 'swiss' && t.format !== 'roundrobin' || s.topCut) rows.push([t.format === 'double' ? '總決賽分數' : '冠軍戰分數', `先到 ${s.finalWinPoints} 分`]);
+  if ((t.format !== 'swiss' && t.format !== 'roundrobin') || s.topCut) rows.push([t.format === 'double' ? '總決賽分數' : '冠軍戰分數', `先到 ${s.finalWinPoints} 分`]);
   if (t.format === 'double') rows.push(['總決賽重打', s.grandFinalReset ? '開啟' : '關閉']);
-  rows.push(['對戰順序', s.seeding === 'random' ? '隨機抽籤' : '照名單順序']);
+  rows.push(['對戰順序', s.seeding === 'random' ? '隨機抽籤' : '照選取順序']);
   rows.push(['建立日期', fmtDate(t.createdAt)]);
 
   const seeds = [...t.players].sort((a, b) => a.seed - b.seed);
   return `<section class="card"><dl class="info">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl></section>
     <section class="card"><label class="label">玩家 / 種子順序</label>
-      <p class="muted small" style="margin-top:-4px">點頭像可以拍照或換照片</p>
-      <ol class="player-list">${seeds.map((p) => `<li><span class="seed-no">${p.seed}</span>${avatarPicker(p.name, p.avatar, `data-pavatar="${p.id}"`)}<span class="fr-name">${esc(p.name)}</span></li>`).join('')}</ol></section>
+      <p class="muted small" style="margin-top:-4px">點名字可以看玩家的生涯戰績；點頭像可以換照片</p>
+      <ol class="player-list">${seeds
+        .map((p) => {
+          const info = pinfo(t, p.id);
+          const nm = info.rosterId ? `<a class="fr-name link" href="#/players/${info.rosterId}">${esc(info.name)}</a>` : `<span class="fr-name">${esc(info.name)}</span>`;
+          return `<li><span class="seed-no">${p.seed}</span>${avatarPicker(info.name, info.avatar, `data-pavatar="${p.id}"`)}${nm}</li>`;
+        })
+        .join('')}</ol></section>
     <section class="card"><label class="label">計分規則（Beyblade X）</label>
       <table class="rules">${FINISH_ORDER.map((k) => `<tr><td><span class="fin fin-${k}">${FINISHES[k].name}</span></td><td>${FINISHES[k].zh}</td><td>${FINISHES[k].points} 分</td></tr>`).join('')}</table>
       <p class="muted small">兩顆陀螺同時結束算平手，該局重打不計分。</p>
     </section>
     <div class="stack">
+      <a class="btn block" href="#/t/${t.id}/live">📺 大螢幕模式</a>
       <button class="btn block" data-action="rename">修改比賽名稱</button>
       <a class="btn block" href="#/new?from=${t.id}">用同一批玩家再開一場</a>
-      <button class="btn block" data-action="export">匯出備份（JSON）</button>
+      <button class="btn block" data-action="export">匯出這場比賽（JSON）</button>
       <button class="btn block danger" data-action="delete">刪除這場比賽</button>
     </div>`;
+}
+
+/** 換照片：連到名冊的玩家改名冊照片（所有比賽同步），否則只改這場比賽 */
+async function changeTournamentAvatar(t, pid, file) {
+  const p = playerOf(t, pid);
+  const avatar = file ? await imageToAvatar(file) : null;
+  const r = p.rosterId && S.getPlayer(p.rosterId);
+  if (r) {
+    const next = { ...r };
+    if (avatar) next.avatar = avatar;
+    else delete next.avatar;
+    S.savePlayer(next);
+  } else {
+    if (avatar) p.avatar = avatar;
+    else delete p.avatar;
+    S.saveTournament(t);
+  }
 }
 
 function renderTournament(t, tab) {
@@ -643,57 +983,49 @@ function renderTournament(t, tab) {
   else if (tab === 'info') body = renderInfoTab(t);
   else body = renderMatchesTab(t, st);
 
+  const save = () => {
+    S.saveTournament(t);
+    careerCache = null;
+    route();
+  };
   mount(
-    `${topbar(t.name, { back: '/', sub: settingsLine(t) })}
-    <nav class="tabs">${tabs.map(([k, l]) => `<a href="#/t/${t.id}/${k}" class="${(tab === k || (k === 'matches' && !['ranking', 'info'].includes(tab))) ? 'on' : ''}">${l}</a>`).join('')}</nav>
+    `${topbar(t.name, { back: '/', sub: settingsLine(t), right: `<a class="tb-btn" href="#/t/${t.id}/live" title="大螢幕模式">📺</a>` })}
+    <nav class="tabs">${tabs.map(([k, l]) => `<a href="#/t/${t.id}/${k}" class="${tab === k || (k === 'matches' && !['ranking', 'info'].includes(tab)) ? 'on' : ''}">${l}</a>`).join('')}</nav>
     <main class="page">${body}</main>`,
     {
       '@change': async (el) => {
         if (!el.dataset.pavatar || !el.files?.[0]) return;
         try {
-          playerOf(t, el.dataset.pavatar).avatar = await imageToAvatar(el.files[0]);
-          S.saveTournament(t);
+          await changeTournamentAvatar(t, el.dataset.pavatar, el.files[0]);
         } catch (err) {
           alert(err.message);
         }
         route();
       },
-      removeAvatar: (el) => {
-        delete playerOf(t, el.dataset.pavatar).avatar;
-        S.saveTournament(t);
+      removeAvatar: async (el) => {
+        await changeTournamentAvatar(t, el.dataset.pavatar, null);
         route();
       },
       nextRound: () => {
         T.nextRound(t);
-        S.saveTournament(t);
-        route();
+        save();
       },
       playoff: () => {
         T.startPlayoff(t);
-        S.saveTournament(t);
-        route();
+        save();
       },
       rename: () => {
         const nm = prompt('比賽名稱', t.name);
         if (nm && nm.trim()) {
           t.name = nm.trim().slice(0, 30);
-          S.saveTournament(t);
-          route();
+          save();
         }
       },
-      export: () => {
-        const blob = new Blob([JSON.stringify(t, null, 2)], { type: 'application/json' });
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = `${t.name.replace(/[\\/:*?"<>|]/g, '_')}.json`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-      },
+      export: () => download(`${t.name}.json`, t),
       delete: () => {
         if (!confirm(`確定要刪除「${t.name}」？刪除後無法復原。`)) return;
         S.deleteTournament(t.id);
+        careerCache = null;
         go('/');
       },
     },
@@ -711,7 +1043,7 @@ function renderMatch(t, mid) {
   const r = m.result;
   const mode = matchMode[`${t.id}/${mid}`] || (r && r.mode === 'quick' ? 'quick' : 'battle');
   const battles = r ? (r.mode === 'battle' ? r.battles : []) : m.live?.battles || [];
-  const [s1, s2] = r && mode === 'quick' ? [r.score1, r.score2] : r && r.mode === 'quick' ? [r.score1, r.score2] : scoreFromBattles(battles);
+  const [s1, s2] = r && r.mode === 'quick' ? [r.score1, r.score2] : scoreFromBattles(battles);
   const target = m.target;
   const n1 = nameOf(t, m.p1);
   const n2 = nameOf(t, m.p2);
@@ -719,6 +1051,7 @@ function renderMatch(t, mid) {
 
   const save = () => {
     S.saveTournament(t);
+    careerCache = null;
     route();
   };
   const confirmAffect = (mutate) => {
@@ -736,7 +1069,8 @@ function renderMatch(t, mid) {
       body = `<div class="winner-banner">🏆 ${esc(nameOf(t, r.winner))} 獲勝　${r.score1} : ${r.score2}</div>
         <div class="row2"><button class="btn" data-action="undo">↶ 復原上一局</button><a class="btn primary" href="#${back}">返回對戰表</a></div>`;
     } else {
-      const col = (side) => `<div class="fin-col">${FINISH_ORDER.map((k) => `<button class="fin-btn fin-${k}" data-action="finish" data-side="${side}" data-type="${k}"><b>${FINISHES[k].name}</b><span>${FINISHES[k].zh} +${FINISHES[k].points}</span></button>`).join('')}</div>`;
+      const col = (side) =>
+        `<div class="fin-col">${FINISH_ORDER.map((k) => `<button class="fin-btn fin-${k}" data-action="finish" data-side="${side}" data-type="${k}"><b>${FINISHES[k].name}</b><span>${FINISHES[k].zh} +${FINISHES[k].points}</span></button>`).join('')}</div>`;
       body = `<p class="muted small center">每局結束後，點<b>獲勝方</b>的終結方式</p>
         <div class="fin-grid">${col(1)}${col(2)}</div>
         <div class="row2"><button class="btn" data-action="draw">平手・重打</button><button class="btn" data-action="undo" ${battles.length ? '' : 'disabled'}>↶ 復原</button></div>`;
@@ -762,7 +1096,8 @@ function renderMatch(t, mid) {
       ${r ? '<button class="btn block danger" data-action="clear">清除比分</button>' : ''}`;
   }
 
-  if (T.isLocked(t, mid)) {
+  const locked = T.isLocked(t, mid);
+  if (locked) {
     body = `<div class="notice">決賽階段已經開始記分，預賽結果已鎖定，不能再修改。<br>（避免決賽名單和積分排名對不上）</div>
       <a class="btn block" href="#${back}">返回對戰表</a>`;
   }
@@ -777,10 +1112,14 @@ function renderMatch(t, mid) {
         <div class="sb-mid"><span>先到</span><b>${target}</b><span>分</span></div>
         <div class="sb-side ${lead2 ? 'lead' : ''} ${r && r.winner === m.p2 ? 'winner' : ''}">${playerAvatar(t, m.p2, 'av-lg')}<div class="sb-name">${esc(n2)}</div><div class="sb-score">${s2}</div></div>
       </div>
-      <div class="seg">
+      ${
+        locked
+          ? ''
+          : `<div class="seg">
         <button class="${mode === 'battle' ? 'on' : ''}" data-action="mode" data-value="battle">逐局記分</button>
         <button class="${mode === 'quick' ? 'on' : ''}" data-action="mode" data-value="quick">直接輸入比分</button>
-      </div>
+      </div>`
+      }
       ${body}
     </main>`,
     {
@@ -837,14 +1176,224 @@ function renderMatch(t, mid) {
         if (!confirmAffect((c) => T.recordResult(c, mid, res))) return;
         T.recordResult(t, mid, res);
         S.saveTournament(t);
+        careerCache = null;
         go(back);
       },
     },
   );
 }
 
+// ---------- 大螢幕模式 ----------
+let wakeLock = null;
+async function keepAwake(on) {
+  try {
+    if (on && !wakeLock && 'wakeLock' in navigator) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => (wakeLock = null));
+    } else if (!on && wakeLock) {
+      await wakeLock.release();
+      wakeLock = null;
+    }
+  } catch {
+    /* 不支援就算了 */
+  }
+}
+
+function lastEvent(t, m) {
+  const battles = m.result?.battles?.length ? m.result.battles : m.live?.battles || [];
+  const b = battles[battles.length - 1];
+  if (!b) return '';
+  if (b.side === 0) return '<span class="ev">平手・重打</span>';
+  const who = nameOf(t, b.side === 1 ? m.p1 : m.p2);
+  return `<span class="ev">${esc(who)} <span class="fin fin-${b.type}">${FINISHES[b.type].name} +${FINISHES[b.type].points}</span></span>`;
+}
+
+function liveMatchCard(t, m, hot) {
+  const r = m.result;
+  const [s1, s2] = r ? [r.score1, r.score2] : m.live ? scoreFromBattles(m.live.battles) : [0, 0];
+  const side = (id, sc, win) => `<div class="lv-side ${win ? 'win' : ''}">${playerAvatar(t, id, 'av-live')}<div class="lv-name">${esc(nameOf(t, id))}</div><div class="lv-score">${sc}</div></div>`;
+  const status = r ? `<span class="tag tag-done">${esc(nameOf(t, r.winner))} 獲勝</span>` : m.live ? '<span class="tag tag-live">● 進行中</span>' : '<span class="tag">等待開始</span>';
+  return `<div class="lv-card ${hot ? 'hot' : ''} ${r ? 'done' : ''}">
+    <div class="lv-top"><span>${esc(T.matchLabel(m))}</span><span class="muted">先到 ${m.target} 分</span></div>
+    <div class="lv-vs">${side(m.p1, s1, r && r.winner === m.p1)}<div class="lv-mid">VS</div>${side(m.p2, s2, r && r.winner === m.p2)}</div>
+    <div class="lv-foot">${status}${lastEvent(t, m)}</div>
+  </div>`;
+}
+
+function renderLive(t) {
+  const st = T.getState(t);
+  keepAwake(true);
+  const actAt = (m) => Math.max(m.live?.at || 0, m.result?.at || 0);
+  const ready = st.matches.filter((m) => m.status === 'ready').sort((a, b) => actAt(b) - actAt(a));
+  const recent = st.matches
+    .filter((m) => m.status === 'done')
+    .sort((a, b) => actAt(b) - actAt(a))
+    .slice(0, 6);
+  const hotId = [...ready, ...recent].sort((a, b) => actAt(b) - actAt(a))[0]?.id;
+  const justDone = recent.filter((m) => Date.now() - actAt(m) < 60_000 && !ready.length);
+
+  let main = '';
+  if (st.finished) main += `<div class="lv-champ">${playerAvatar(t, st.champion, 'av-champ')}<div><div class="lv-champ-l">🏆 冠軍</div><div class="lv-champ-n">${esc(nameOf(t, st.champion))}</div></div></div>`;
+  else if (st.action?.type === 'nextRound') main += `<div class="lv-wait">第 ${t.swissRound} 輪結束，等待產生第 ${st.action.round} 輪配對…</div>`;
+  else if (st.action?.type === 'startPlayoff') main += `<div class="lv-wait">預賽結束！前 ${st.action.count} 名即將進入${st.action.count === 2 ? '冠軍戰' : '淘汰賽'}</div>`;
+
+  const showNow = ready.length ? ready : justDone;
+  if (showNow.length) main += `<h2 class="lv-h">${ready.length ? '目前對戰' : '剛剛結束'}</h2><div class="lv-grid">${showNow.map((m) => liveMatchCard(t, m, m.id === hotId)).join('')}</div>`;
+  const others = recent.filter((m) => !showNow.includes(m));
+  if (others.length)
+    main += `<h2 class="lv-h">最近結果</h2><div class="lv-recent">${others
+      .map(
+        (m) =>
+          `<div class="lv-res"><span class="lv-res-n ${m.winner === m.p1 ? 'w' : ''}">${playerAvatar(t, m.p1, 'av-sm')}${esc(nameOf(t, m.p1))}</span><b>${m.result.score1} : ${m.result.score2}</b><span class="lv-res-n r ${m.winner === m.p2 ? 'w' : ''}">${esc(nameOf(t, m.p2))}${playerAvatar(t, m.p2, 'av-sm')}</span></div>`,
+      )
+      .join('')}</div>`;
+
+  let side = '';
+  if (st.ranking) {
+    side = `<h2 class="lv-h">最終名次</h2><ol class="lv-rank">${st.ranking.map((r) => `<li>${rankBadge(r.place)}${playerAvatar(t, r.id, 'av-sm')}<span>${esc(nameOf(t, r.id))}</span></li>`).join('')}</ol>`;
+  } else if (st.standings) {
+    side = `<h2 class="lv-h">${st.playoff.length ? '預賽積分' : '目前排名'}</h2>${standingsTable(t, st, { compact: true })}`;
+  } else {
+    const alive = st.liveElim.filter((r) => !r.eliminated);
+    const out = st.liveElim.filter((r) => r.eliminated);
+    side = `<h2 class="lv-h">晉級中</h2><div class="lv-alive">${alive.map((r) => `<span class="pill">${playerAvatar(t, r.id, 'av-sm')}${esc(nameOf(t, r.id))}</span>`).join('')}</div>`;
+    if (out.length) side += `<h2 class="lv-h">已淘汰</h2><ol class="lv-rank">${out.map((r) => `<li>${rankBadge(r.place)}${playerAvatar(t, r.id, 'av-sm')}<span>${esc(nameOf(t, r.id))}</span></li>`).join('')}</ol>`;
+  }
+
+  const stt = S.status();
+  const syncText = stt.mode === 'cloud' ? (stt.offline ? '○ 離線中' : '● 即時同步中') : '本機模式（不會即時同步）';
+  const stage = st.finished ? '比賽結束' : t.format === 'swiss' ? `第 ${t.swissRound} / ${t.settings.swissRounds} 輪` : `已完成 ${st.doneCount} 場`;
+  mount(
+    `<div class="live">
+      <header class="live-head">
+        <a class="live-exit" href="#/t/${t.id}" title="離開大螢幕模式">‹</a>
+        <div class="live-title"><h1>${esc(t.name)}</h1><small>${esc(settingsLine(t))}・${esc(stage)}</small></div>
+        <span class="live-sync ${stt.mode === 'cloud' && !stt.offline ? 'on' : ''}">${syncText}</span>
+        <button class="live-fs" data-action="fullscreen" title="全螢幕">⛶</button>
+      </header>
+      <div class="live-body">
+        <section class="live-main">${main || '<div class="lv-wait">等待比賽開始…</div>'}</section>
+        <aside class="live-side">${side}</aside>
+      </div>
+    </div>`,
+    {
+      fullscreen: () => {
+        if (document.fullscreenElement) document.exitFullscreen?.();
+        else document.documentElement.requestFullscreen?.().catch(() => {});
+      },
+    },
+  );
+}
+
+// ---------- 同步與備份 ----------
+function renderSettings() {
+  const st = S.status();
+  let cloudCard;
+  if (!st.configured) {
+    cloudCard = `<p>目前是<b>本機模式</b>：資料只存在這台裝置。</p>
+      <p class="muted small">要讓手機和電腦同步，需要先設定 Firebase（見專案中的 FIREBASE.md）。</p>`;
+  } else if (st.user) {
+    cloudCard = `<div class="acct">${st.user.photo ? `<span class="av av-md"><img src="${esc(st.user.photo)}" alt="" referrerpolicy="no-referrer"></span>` : avatarHtml(st.user.name, null, 'av-md')}
+        <div><b>${esc(st.user.name || '')}</b><div class="muted small">${esc(st.user.email || '')}</div></div></div>
+      <p class="sync-line ${st.offline ? 'off' : 'on'}">${st.offline ? '○ 目前離線：資料先存在這台裝置，恢復連線後自動同步' : '● 已連線：資料即時同步到雲端'}</p>
+      <p class="muted small">在電腦上用同一個 Google 帳號登入，就能看到一樣的比賽與名冊。比賽頁右上角的 📺 可以開啟大螢幕模式。</p>
+      <button class="btn block" data-action="signout">登出</button>`;
+  } else {
+    cloudCard = `<p>目前是<b>本機模式</b>：資料只存在這台裝置。</p>
+      <p class="muted small">登入 Google 帳號後，資料會上傳到雲端，手機和電腦即時同步。</p>
+      <button class="btn primary block" data-action="signin">使用 Google 帳號登入</button>`;
+  }
+  const pending = S.pendingLocalUpload();
+  mount(
+    `${topbar('同步與備份', { back: '/' })}
+    <main class="page">
+      ${st.error ? `<div class="notice error-box">${esc(st.error)}</div>` : ''}
+      <section class="card"><label class="label">雲端同步</label>${cloudCard}</section>
+      ${
+        pending
+          ? `<section class="card"><label class="label">這台裝置的本機資料</label>
+        <p>還有 ${pending.tournaments} 場比賽、${pending.players} 位玩家尚未上傳到雲端。</p>
+        <button class="btn primary block" data-action="upload">上傳到雲端</button></section>`
+          : ''
+      }
+      <section class="card"><label class="label">完整備份</label>
+        <p class="muted small">把所有比賽、玩家名冊和照片存成一個檔案。匯入時同名玩家會自動合併。</p>
+        <div class="stack">
+          <button class="btn block" data-action="export">匯出完整備份</button>
+          <label class="btn block">匯入備份檔<input type="file" accept="application/json,.json" hidden data-import></label>
+        </div>
+      </section>
+    </main>`,
+    {
+      signin: () => S.signIn(),
+      signout: async () => {
+        if (!confirm('確定要登出？登出後這台裝置會切換成本機模式。')) return;
+        await S.signOut();
+      },
+      upload: async () => {
+        try {
+          const r = await S.uploadLocalToCloud();
+          careerCache = null;
+          toast(`已上傳 ${r.tournaments} 場比賽、${r.players} 位玩家`);
+          route();
+        } catch (err) {
+          toast('上傳失敗：' + err.message);
+        }
+      },
+      export: () => {
+        const d = new Date();
+        download(`陀螺計分備份-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.json`, S.exportAll());
+      },
+      '@change': async (el) => {
+        if (!el.matches('[data-import]') || !el.files?.[0]) return;
+        try {
+          const r = await S.importData(JSON.parse(await el.files[0].text()));
+          careerCache = null;
+          toast(`已匯入 ${r.tournaments} 場比賽`);
+          route();
+        } catch (err) {
+          alert('匯入失敗：' + err.message);
+        }
+      },
+    },
+  );
+}
+
+// ---------- 資料變動時重新繪製 ----------
+let autoUploading = false;
+let lastError = null;
+S.onChange(({ remote }) => {
+  careerCache = null;
+  const st = S.status();
+  if (st.error && st.error !== lastError) toast(st.error, 5000);
+  lastError = st.error;
+
+  // 第一次登入雲端：自動上傳這台裝置的本機資料
+  if (st.ready && st.mode === 'cloud' && !autoUploading && S.pendingLocalUpload()) {
+    autoUploading = true;
+    S.uploadLocalToCloud()
+      .then((r) => toast(`已把這台裝置的 ${r.tournaments} 場比賽、${r.players} 位玩家上傳到雲端`, 4000))
+      .catch((e) => toast('上傳本機資料失敗：' + e.message, 5000))
+      .finally(() => {
+        autoUploading = false;
+      });
+  }
+
+  // 正在輸入時不重畫，避免打字被打斷
+  const editing = currentPath === '/new' || (document.activeElement && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName));
+  if (editing && st.ready) return;
+  void remote;
+  route();
+});
+window.addEventListener('online', route);
+window.addEventListener('offline', route);
+window.addEventListener('hashchange', () => {
+  if (!location.hash.includes('/live')) keepAwake(false);
+});
+
 // ---------- 啟動 ----------
-route();
+renderLoading('載入中…');
+S.init();
 
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
