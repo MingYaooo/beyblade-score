@@ -409,6 +409,43 @@ a.link { color: inherit; text-decoration: underline; text-decoration-color: var(
 .sync-line.on { color: var(--ok); }
 .sync-line.off { color: var(--accent2); }
 
+/* ---------- 對話框 ---------- */
+body.modal-open { overflow: hidden; }
+.modal-back {
+  position: fixed; inset: 0; z-index: 200; background: rgba(3, 6, 14, 0.72); backdrop-filter: blur(3px);
+  display: flex; align-items: center; justify-content: center;
+  padding: calc(16px + var(--safe-top)) 16px calc(16px + var(--safe-bottom));
+  animation: fade 0.15s ease;
+}
+.modal {
+  width: 100%; max-width: 400px; max-height: 100%; overflow-y: auto;
+  background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 20px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); display: grid; gap: 14px;
+}
+.modal-title { margin: 0; font-size: 1.1rem; }
+.modal-msg { margin: 0; line-height: 1.6; }
+.modal-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.modal-profile { display: flex; justify-content: center; padding: 4px 0; }
+.modal input[type="text"] { text-align: center; font-weight: 700; font-size: 1.05rem; }
+.modal-del { margin-top: 2px; }
+.btn.danger-solid { background: var(--danger); border: 0; color: #fff; }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+
+/* ---------- 編輯名單 ---------- */
+.head-links { display: inline-flex; gap: 14px; align-items: center; }
+.link-btn.on { color: var(--ok); }
+.edit-note { color: var(--accent2); }
+.pick.editing { border-style: dashed; border-color: var(--accent2); background: rgba(255, 176, 32, 0.06); box-shadow: none; }
+.pick-edit {
+  position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--accent2); color: #1b0d00; font-size: 0.8rem; display: grid; place-items: center; font-weight: 800;
+}
+.row-edit {
+  flex: none; width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--bg2); color: var(--muted); font-size: 1rem; cursor: pointer;
+}
+.row-edit:active { background: var(--card2); }
+
 /* ---------- 大螢幕模式 ---------- */
 body.is-live { background: #070b16; }
 .live { min-height: 100vh; display: flex; flex-direction: column; }

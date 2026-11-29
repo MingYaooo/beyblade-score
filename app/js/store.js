@@ -77,6 +77,13 @@ export async function init() {
   }
   // 有設定 Firebase：先用本機資料撐著畫面，等登入狀態確定
   useLocal();
+  // 網路很慢時不要一直卡在載入畫面：8 秒後先顯示這台裝置的資料
+  setTimeout(() => {
+    if (state.authReady) return;
+    state.authReady = true;
+    state.error = '連線雲端較慢，先顯示這台裝置的資料；連上後會自動切換。';
+    emit();
+  }, 8000);
   try {
     cloud = await import('./cloud.js');
     await cloud.start(firebaseConfig, {
@@ -132,6 +139,11 @@ export function clearError() {
 // ---------- 登入 ----------
 export async function signIn() {
   state.error = null;
+  if (!cloud) {
+    state.error = '雲端服務還沒載入完成（可能是網路較慢），請稍後再試。';
+    emit();
+    return;
+  }
   Local.setFlag('local-mode', null);
   try {
     await cloud.signIn();

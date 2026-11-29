@@ -33,6 +33,81 @@ function toast(msg, ms = 2600) {
   toastTimer = setTimeout(() => el.classList.remove('show'), ms);
 }
 
+// ---------- 網頁內的對話框（取代瀏覽器的 confirm / prompt：手機或 App 模式常會被擋掉） ----------
+const modalRoot = document.createElement('div');
+modalRoot.id = 'modal-root';
+document.body.appendChild(modalRoot);
+let modalHandlers = {};
+modalRoot.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-maction],[data-action]');
+  if (el && modalRoot.contains(el)) {
+    e.preventDefault();
+    modalHandlers[el.dataset.maction || el.dataset.action]?.(el, e);
+  } else if (e.target.classList.contains('modal-back')) {
+    modalHandlers.cancel?.();
+  }
+});
+modalRoot.addEventListener('change', (e) => modalHandlers['@change']?.(e.target, e));
+modalRoot.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.matches('input[type="text"]')) {
+    e.preventDefault();
+    modalHandlers.ok?.();
+  } else if (e.key === 'Escape') modalHandlers.cancel?.();
+});
+
+function showModal(html, handlers) {
+  modalRoot.innerHTML = `<div class="modal-back"><div class="modal" role="dialog" aria-modal="true">${html}</div></div>`;
+  modalHandlers = handlers;
+  document.body.classList.add('modal-open');
+}
+function closeModal() {
+  modalRoot.innerHTML = '';
+  modalHandlers = {};
+  document.body.classList.remove('modal-open');
+}
+
+/** 確認視窗：回傳 Promise<boolean> */
+function askConfirm(message, { ok = '確定', cancel = '取消', danger = false, title = '' } = {}) {
+  return new Promise((resolve) => {
+    const done = (v) => {
+      closeModal();
+      resolve(v);
+    };
+    showModal(
+      `${title ? `<h3 class="modal-title">${esc(title)}</h3>` : ''}
+      <p class="modal-msg">${esc(message).replace(/\n/g, '<br>')}</p>
+      <div class="modal-btns"><button class="btn" data-maction="cancel">${esc(cancel)}</button>
+      <button class="btn ${danger ? 'danger-solid' : 'primary'}" data-maction="ok">${esc(ok)}</button></div>`,
+      { ok: () => done(true), cancel: () => done(false) },
+    );
+  });
+}
+
+/** 文字輸入視窗：回傳 Promise<string | null> */
+function askText(title, value = '', { ok = '儲存', placeholder = '', maxlength = 30 } = {}) {
+  return new Promise((resolve) => {
+    showModal(
+      `<h3 class="modal-title">${esc(title)}</h3>
+      <input type="text" maxlength="${maxlength}" value="${esc(value)}" placeholder="${esc(placeholder)}" data-mtext>
+      <div class="modal-btns"><button class="btn" data-maction="cancel">取消</button><button class="btn primary" data-maction="ok">${esc(ok)}</button></div>`,
+      {
+        ok: () => {
+          const v = modalRoot.querySelector('[data-mtext]').value.trim();
+          closeModal();
+          resolve(v || null);
+        },
+        cancel: () => {
+          closeModal();
+          resolve(null);
+        },
+      },
+    );
+    const inp = modalRoot.querySelector('[data-mtext]');
+    inp.focus();
+    inp.select();
+  });
+}
+
 function download(filename, obj) {
   const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
@@ -114,6 +189,80 @@ function careers() {
 }
 const careerOf = (rid) => careers().get(rid) || emptyCareer();
 
+/** 從名冊刪除玩家（會先確認）；回傳是否已刪除 */
+async function deletePlayerFlow(p) {
+  const c = careerOf(p.id);
+  const msg = c.entered
+    ? `確定要從名冊刪除「${p.name}」？\n他參加過的 ${c.entered} 場比賽會保留名字，但照片和生涯戰績會移除。`
+    : `確定要從名冊刪除「${p.name}」？`;
+  if (!(await askConfirm(msg, { ok: '刪除', danger: true }))) return false;
+  S.deletePlayer(p.id);
+  careerCache = null;
+  if (draft) draft.selected = draft.selected.filter((x) => x !== p.id);
+  toast(`已刪除「${p.name}」`);
+  return true;
+}
+
+/** 編輯玩家對話框（改名字、換照片、刪除）；回傳 'saved' | 'deleted' | null */
+function editPlayerDialog(p) {
+  return new Promise((resolve) => {
+    let avatar = p.avatar || null;
+    const curName = () => modalRoot.querySelector('[data-mname]')?.value ?? p.name;
+    const finish = (v) => {
+      closeModal();
+      resolve(v);
+    };
+    const render = (name) => {
+      showModal(
+        `<h3 class="modal-title">編輯玩家</h3>
+        <div class="modal-profile">${avatarPicker(name, avatar, 'data-mavatar', undefined, 'av-xl')}</div>
+        <input type="text" maxlength="20" value="${esc(name)}" placeholder="名字" data-mname>
+        <p class="error small" data-merr hidden></p>
+        <div class="modal-btns"><button class="btn" data-maction="cancel">取消</button><button class="btn primary" data-maction="ok">儲存</button></div>
+        <button class="btn block danger modal-del" data-maction="del">從名冊刪除</button>`,
+        handlers,
+      );
+    };
+    const handlers = {
+      '@change': async (el) => {
+        if (!el.matches('[data-mavatar]') || !el.files?.[0]) return;
+        const name = curName();
+        try {
+          avatar = await imageToAvatar(el.files[0]);
+        } catch (err) {
+          toast(err.message);
+        }
+        render(name);
+      },
+      removeAvatar: () => {
+        const name = curName();
+        avatar = null;
+        render(name);
+      },
+      ok: () => {
+        const next = { ...p, name: curName().trim() };
+        if (avatar) next.avatar = avatar;
+        else delete next.avatar;
+        try {
+          S.savePlayer(next);
+          careerCache = null;
+          finish('saved');
+        } catch (err) {
+          const e = modalRoot.querySelector('[data-merr]');
+          e.textContent = err.message;
+          e.hidden = false;
+        }
+      },
+      cancel: () => finish(null),
+      del: async () => {
+        closeModal();
+        resolve((await deletePlayerFlow(p)) ? 'deleted' : null);
+      },
+    };
+    render(p.name);
+  });
+}
+
 // ---------- 畫面掛載 / 事件 ----------
 let handlers = {};
 function mount(html, h = {}) {
@@ -170,7 +319,7 @@ function route() {
   try {
     // 登入 / 載入中
     const st = S.status();
-    if (st.configured && !st.authReady) return renderLoading('正在確認登入狀態…');
+    if (st.configured && !st.authReady && !st.localChosen) return renderLoading('正在確認登入狀態…');
     if (st.configured && !st.user && !st.localChosen) return renderLogin();
     if (!st.ready) return renderLoading('正在載入雲端資料…');
 
@@ -293,7 +442,7 @@ function addPlayerHandlers(rerender, onAdded, prefix = 'np') {
       try {
         newPlayerDraft.avatar = await imageToAvatar(el.files[0]);
       } catch (err) {
-        alert(err.message);
+        toast(err.message);
       }
       rerender();
       return true;
@@ -332,6 +481,7 @@ function renderRoster() {
         <div class="p-main"><div class="p-name">${esc(p.name)}</div>
           <div class="muted small">${c.entered ? `${c.entered} 場比賽・${c.wins} 勝 ${c.losses} 敗` : '還沒有比賽紀錄'}</div></div>
         ${c.titles ? `<span class="chip chip-done">🏆 × ${c.titles}</span>` : ''}
+        <button type="button" class="row-edit" data-action="edit" data-id="${p.id}" aria-label="編輯 ${esc(p.name)}">✎</button>
       </a>`;
     })
     .join('');
@@ -348,6 +498,10 @@ function renderRoster() {
       '@change': (el) => ap.change(el),
       removeAvatar: (el) => ap.removeAvatar(el),
       addPlayer: () => ap.add(),
+      edit: async (el) => {
+        const p = S.getPlayer(el.dataset.id);
+        if (p && (await editPlayerDialog(p))) renderRoster();
+      },
     },
   );
 }
@@ -410,7 +564,7 @@ function renderPlayer(id) {
         try {
           S.savePlayer({ ...p, avatar: await imageToAvatar(el.files[0]) });
         } catch (err) {
-          alert(err.message);
+          toast(err.message);
         }
         route();
       },
@@ -431,14 +585,8 @@ function renderPlayer(id) {
           toast(err.message);
         }
       },
-      delete: () => {
-        const msg = c.entered
-          ? `確定要從名冊刪除「${p.name}」？\n他參加過的 ${c.entered} 場比賽會保留名字，但照片和生涯戰績會移除。`
-          : `確定要從名冊刪除「${p.name}」？`;
-        if (!confirm(msg)) return;
-        S.deletePlayer(id);
-        careerCache = null;
-        go('/players');
+      delete: async () => {
+        if (await deletePlayerFlow(p)) go('/players');
       },
     },
   );
@@ -514,12 +662,13 @@ function renderCreate(params) {
   draft.topCut = s.topCut;
 
   const roster = S.listPlayers();
+  const editing = !!draft.editMode;
   const pickGrid = roster
     .map((p) => {
       const idx = draft.selected.indexOf(p.id);
-      return `<button type="button" class="pick ${idx >= 0 ? 'on' : ''}" data-action="toggle" data-id="${p.id}">
+      return `<button type="button" class="pick ${idx >= 0 ? 'on' : ''} ${editing ? 'editing' : ''}" data-action="${editing ? 'editPick' : 'toggle'}" data-id="${p.id}">
         ${rosterAvatar(p, 'av-md')}<span class="pick-name">${esc(p.name)}</span>
-        ${idx >= 0 ? `<span class="pick-no">${idx + 1}</span>` : ''}
+        ${editing ? '<span class="pick-edit">✎</span>' : idx >= 0 ? `<span class="pick-no">${idx + 1}</span>` : ''}
       </button>`;
     })
     .join('');
@@ -577,9 +726,16 @@ function renderCreate(params) {
       <section class="card">
         <div class="field-head">
           <label>參賽玩家 <span class="sel-count ${n > T.MAX_PLAYERS ? 'over' : ''}">${n} / ${T.MAX_PLAYERS}</span></label>
-          ${n ? '<button type="button" class="link-btn" data-action="clearSel">清除選取</button>' : ''}
+          <span class="head-links">
+            ${n && !editing ? '<button type="button" class="link-btn" data-action="clearSel">清除選取</button>' : ''}
+            ${roster.length ? `<button type="button" class="link-btn ${editing ? 'on' : ''}" data-action="toggleEdit">${editing ? '✓ 完成' : '✎ 編輯名單'}</button>` : ''}
+          </span>
         </div>
-        <p class="muted small">點選要參加的玩家，數字是名單順序${s.seeding === 'order' ? '（＝種子順序）' : ''}。</p>
+        <p class="muted small">${
+          editing
+            ? '<b class="edit-note">編輯模式</b>：點玩家可以修改名字、換照片或從名冊刪除。'
+            : `點選要參加的玩家，數字是名單順序${s.seeding === 'order' ? '（＝種子順序）' : ''}；再點一次取消選取。`
+        }</p>
         ${roster.length ? `<div class="pick-grid">${pickGrid}</div>` : '<div class="empty small">名冊還是空的，用下面的欄位新增玩家。</div>'}
         <div class="add-block">${addPlayerForm()}</div>
         <button type="button" class="link-btn" data-action="togglePaste">${draft.pasteOpen ? '收起' : '一次貼上多個名字'}</button>
@@ -642,6 +798,14 @@ function renderCreate(params) {
       clearSel: () => {
         draft.selected = [];
         rerender();
+      },
+      toggleEdit: () => {
+        draft.editMode = !draft.editMode;
+        rerender();
+      },
+      editPick: async (el) => {
+        const p = S.getPlayer(el.dataset.id);
+        if (p && (await editPlayerDialog(p))) rerender();
       },
       rounds: (el) => {
         draft.swissRounds = Math.min(T.maxSwissRounds(Math.max(2, n)), Math.max(1, s.swissRounds + Number(el.dataset.d)));
@@ -998,7 +1162,7 @@ function renderTournament(t, tab) {
         try {
           await changeTournamentAvatar(t, el.dataset.pavatar, el.files[0]);
         } catch (err) {
-          alert(err.message);
+          toast(err.message);
         }
         route();
       },
@@ -1014,16 +1178,16 @@ function renderTournament(t, tab) {
         T.startPlayoff(t);
         save();
       },
-      rename: () => {
-        const nm = prompt('比賽名稱', t.name);
+      rename: async () => {
+        const nm = await askText('修改比賽名稱', t.name);
         if (nm && nm.trim()) {
           t.name = nm.trim().slice(0, 30);
           save();
         }
       },
       export: () => download(`${t.name}.json`, t),
-      delete: () => {
-        if (!confirm(`確定要刪除「${t.name}」？刪除後無法復原。`)) return;
+      delete: async () => {
+        if (!(await askConfirm(`確定要刪除「${t.name}」？刪除後無法復原。`, { ok: '刪除', danger: true }))) return;
         S.deleteTournament(t.id);
         careerCache = null;
         go('/');
@@ -1054,10 +1218,10 @@ function renderMatch(t, mid) {
     careerCache = null;
     route();
   };
-  const confirmAffect = (mutate) => {
+  const confirmAffect = async (mutate) => {
     const { lost, playoffCancelled } = T.previewChange(t, mid, mutate);
-    if (playoffCancelled) return confirm('修改後積分前幾名會改變，已排好的決賽名單會取消，需要重新按「進入淘汰賽」。確定嗎？');
-    return lost === 0 || confirm(`這會改變晉級結果，後續已記錄的 ${lost} 場比賽將被清除。確定嗎？`);
+    if (playoffCancelled) return askConfirm('修改後積分前幾名會改變，已排好的決賽名單會取消，需要重新按「進入淘汰賽」。確定嗎？');
+    return lost === 0 || askConfirm(`這會改變晉級結果，後續已記錄的 ${lost} 場比賽將被清除。確定嗎？`, { danger: true });
   };
 
   let body = '';
@@ -1142,17 +1306,17 @@ function renderMatch(t, mid) {
         T.setLive(t, mid, [...battles, { side: 0 }]);
         save();
       },
-      undo: () => {
+      undo: async () => {
         if (r) {
-          if (!confirmAffect((c) => T.clearResult(c, mid))) return;
+          if (!(await confirmAffect((c) => T.clearResult(c, mid)))) return;
           T.clearResult(t, mid);
           T.setLive(t, mid, battles.slice(0, -1));
         } else T.setLive(t, mid, battles.slice(0, -1));
         save();
       },
-      clear: () => {
-        if (!confirm('確定要清除這場的比分？')) return;
-        if (!confirmAffect((c) => T.clearResult(c, mid))) return;
+      clear: async () => {
+        if (!(await askConfirm('確定要清除這場的比分？', { ok: '清除', danger: true }))) return;
+        if (!(await confirmAffect((c) => T.clearResult(c, mid)))) return;
         T.clearResult(t, mid);
         delete matchMode[`${t.id}/${mid}`];
         save();
@@ -1161,7 +1325,7 @@ function renderMatch(t, mid) {
         const inp = app.querySelector(`[data-q="${el.dataset.side}"]`);
         inp.value = Math.max(0, Math.min(99, (parseInt(inp.value, 10) || 0) + Number(el.dataset.d)));
       },
-      saveQuick: () => {
+      saveQuick: async () => {
         const a = parseInt(app.querySelector('[data-q="1"]').value, 10);
         const b = parseInt(app.querySelector('[data-q="2"]').value, 10);
         const errEl = app.querySelector('[data-error]');
@@ -1171,9 +1335,9 @@ function renderMatch(t, mid) {
         };
         if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0) return showErr('請輸入 0 以上的整數');
         if (a === b) return showErr('比分不能相同，必須分出勝負');
-        if (Math.max(a, b) < target && !confirm(`勝方還沒有到 ${target} 分，確定要這樣儲存嗎？`)) return;
+        if (Math.max(a, b) < target && !(await askConfirm(`勝方還沒有到 ${target} 分，確定要這樣儲存嗎？`))) return;
         const res = { score1: a, score2: b, mode: 'quick' };
-        if (!confirmAffect((c) => T.recordResult(c, mid, res))) return;
+        if (!(await confirmAffect((c) => T.recordResult(c, mid, res)))) return;
         T.recordResult(t, mid, res);
         S.saveTournament(t);
         careerCache = null;
@@ -1334,7 +1498,7 @@ function renderSettings() {
     {
       signin: () => S.signIn(),
       signout: async () => {
-        if (!confirm('確定要登出？登出後這台裝置會切換成本機模式。')) return;
+        if (!(await askConfirm('確定要登出？登出後這台裝置會切換成本機模式。', { ok: '登出' }))) return;
         await S.signOut();
       },
       upload: async () => {
@@ -1350,8 +1514,8 @@ function renderSettings() {
       clearT: async () => {
         const n = S.listTournaments().length;
         if (!n) return toast('目前沒有比賽');
-        if (!confirm(`確定要刪除全部 ${n} 場比賽？玩家名冊會保留，但生涯戰績會歸零。`)) return;
-        if (!confirm('再次確認：刪除後無法復原，確定刪除？')) return;
+        if (!(await askConfirm(`確定要刪除全部 ${n} 場比賽？玩家名冊會保留，但生涯戰績會歸零。`, { ok: '刪除', danger: true }))) return;
+        if (!(await askConfirm('再次確認：刪除後無法復原，確定刪除？', { ok: '確定刪除', danger: true }))) return;
         await S.clearAll(['tournaments']);
         careerCache = null;
         toast(`已刪除 ${n} 場比賽`);
@@ -1361,8 +1525,8 @@ function renderSettings() {
         const n = S.listTournaments().length;
         const m = S.listPlayers().length;
         if (!n && !m) return toast('目前沒有資料');
-        if (!confirm(`確定要刪除全部 ${n} 場比賽和 ${m} 位玩家（含照片）？`)) return;
-        if (!confirm('再次確認：刪除後無法復原，確定刪除？')) return;
+        if (!(await askConfirm(`確定要刪除全部 ${n} 場比賽和 ${m} 位玩家（含照片）？`, { ok: '刪除', danger: true }))) return;
+        if (!(await askConfirm('再次確認：刪除後無法復原，確定刪除？', { ok: '確定刪除', danger: true }))) return;
         await S.clearAll(['tournaments', 'players']);
         careerCache = null;
         toast('已清除所有資料');
@@ -1380,7 +1544,7 @@ function renderSettings() {
           toast(`已匯入 ${r.tournaments} 場比賽`);
           route();
         } catch (err) {
-          alert('匯入失敗：' + err.message);
+          toast('匯入失敗：' + err.message, 5000);
         }
       },
     },
