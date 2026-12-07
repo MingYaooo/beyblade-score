@@ -2072,7 +2072,7 @@ function renderSettings() {
         try {
           const r = await S.importData(JSON.parse(await el.files[0].text()));
           careerCache = null;
-          toast(`已匯入 ${r.tournaments} 場比賽`);
+          toast(r.tournaments || r.players || !r.beys ? `已匯入 ${r.tournaments} 場比賽、${r.players} 位玩家${r.beys ? `、${r.beys} 張陀螺圖片` : ''}` : `已匯入 ${r.beys} 張陀螺圖片`, 4000);
           route();
         } catch (err) {
           toast('匯入失敗：' + err.message, 5000);

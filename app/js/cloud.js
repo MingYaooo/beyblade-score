@@ -114,9 +114,10 @@ export async function removeMany(items) {
 /** 一次寫入多筆（上傳本機資料、匯入備份用） */
 export async function writeMany(items) {
   if (!uid) throw new Error('尚未登入');
-  for (let i = 0; i < items.length; i += 400) {
+  // 每批最多 100 筆，避免含照片時單次請求太大
+  for (let i = 0; i < items.length; i += 100) {
     const batch = F.writeBatch(db);
-    for (const { kind, obj } of items.slice(i, i + 400)) {
+    for (const { kind, obj } of items.slice(i, i + 100)) {
       batch.set(ref(kind, obj.id), { data: JSON.stringify(obj), updatedAt: obj.updatedAt || Date.now() });
     }
     await batch.commit();

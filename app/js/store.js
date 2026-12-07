@@ -273,15 +273,19 @@ export async function importData(obj) {
     t.results ??= {};
     t.live ??= {};
   }
-  const merged = { ...mergeData(input, listPlayers()), beys: input.beys || [] };
+  // 陀螺照片：圖片包（photoFrom: 'source'）不覆蓋使用者自己拍的照片
+  const beys = [];
+  for (const b of input.beys || []) {
+    const cur = state.beys.get(b.id);
+    if (b.photoFrom === 'source' && cur?.photo && cur.photoFrom !== 'source') continue;
+    beys.push(cur ? { ...cur, ...b } : b);
+  }
+  const merged = { ...mergeData(input, listPlayers()), beys };
   await writeAll(merged);
-  return { players: merged.players.length, tournaments: merged.tournaments.length };
+  return { players: merged.players.length, tournaments: merged.tournaments.length, beys: beys.length };
 }
 
 async function writeAll({ players, tournaments, beys = [] }) {
-  for (const p of players) state.players.set(p.id, p);
-  for (const t of tournaments) state.tournaments.set(t.id, t);
-  for (const b of beys) state.beys.set(b.id, b);
   if (state.mode === 'cloud') {
     await cloud.writeMany([
       ...players.map((obj) => ({ kind: 'players', obj })),
@@ -293,8 +297,12 @@ async function writeAll({ players, tournaments, beys = [] }) {
     for (const p of players) db.players[p.id] = p;
     for (const t of tournaments) db.tournaments[t.id] = t;
     for (const b of beys) db.beys[b.id] = b;
-    Local.saveLocal(db);
+    // 本機模式的瀏覽器空間約 5MB，放不下大量照片
+    if (!Local.saveLocal(db)) throw new Error('這台裝置的本機空間不足（約 5MB）。請先登入 Google 帳號，再匯入到雲端。');
   }
+  for (const p of players) state.players.set(p.id, p);
+  for (const t of tournaments) state.tournaments.set(t.id, t);
+  for (const b of beys) state.beys.set(b.id, b);
   emit();
 }
 
