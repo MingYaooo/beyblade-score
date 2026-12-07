@@ -1300,28 +1300,38 @@ async function editDeckFlow(t, pid) {
   route();
 }
 
-/** 比賽頁上方：我的牌組 ／ 管理者的牌組狀態 */
+/** 比賽頁上方：出賽牌組（每位玩家一列） */
 function deckPanel(t, st) {
-  const mine = myPids(t);
   const decks = S.decksOf(t.id);
   if (st.finished && !decks.length) return '';
-  let html = '';
-  for (const pid of mine) {
-    const d = S.getDeck(t.id, pid);
-    const deck = deckOf(t, pid);
-    html += `<div class="deck-card"><div class="deck-card-head"><b>🌀 我的牌組</b>
-      <span class="deck-status ${d?.revealed ? 'open' : ''}">${d?.revealed ? '已公開' : deck ? '未公開（對手看不到）' : '還沒選'}</span></div>
-      <div class="deck-row">${deckSlotsHtml(deck)}${S.canEditDeck(t, pid) ? `<button class="btn small" data-action="myDeck" data-pid="${pid}">${deck ? '修改' : '選擇牌組'}</button>` : ''}</div></div>`;
-  }
-  if (S.isAdmin()) {
-    const n = decks.filter((d) => d.beys?.length).length;
-    const open = decks.filter((d) => d.revealed).length;
-    html += `<a class="deck-card deck-admin" href="#/t/${t.id}/decks"><div class="deck-card-head"><b>🌀 牌組</b>
-      <span class="deck-status">已選 ${n} / ${t.players.length}${open ? `・公開 ${open}` : ''}</span><span class="muted">管理 ›</span></div></a>`;
-  } else if (decks.some((d) => d.revealed)) {
-    html += `<a class="deck-card deck-admin" href="#/t/${t.id}/decks"><div class="deck-card-head"><b>🌀 已公開的牌組</b><span class="muted">查看 ›</span></div></a>`;
-  }
-  return html;
+  const mine = new Set(myPids(t));
+  const seeds = [...t.players].sort((a, b) => a.seed - b.seed);
+  const rows = seeds
+    .map((p) => {
+      const d = S.getDeck(t.id, p.id);
+      const deck = deckOf(t, p.id);
+      let status;
+      if (d?.revealed) status = '<span class="deck-status open">已公開</span>';
+      else if (deck) status = '<span class="deck-status">未公開</span>';
+      else if (S.isAdmin() || mine.has(p.id)) status = '<span class="deck-status none">還沒選</span>';
+      else status = '<span class="deck-status">🔒 未公開</span>';
+      const edit = S.canEditDeck(t, p.id) ? `<button class="btn small" data-action="myDeck" data-pid="${p.id}">${deck ? '修改' : '選擇'}</button>` : '';
+      return `<li class="${mine.has(p.id) ? 'is-me' : ''}">
+        ${playerAvatar(t, p.id, 'av-sm')}<span class="dp-name">${esc(nameOf(t, p.id))}${mine.has(p.id) ? ' <span class="tag-me">我</span>' : ''}</span>
+        ${deck ? deckSlotsHtml(deck) : '<span class="dp-empty">－</span>'}
+        ${status}${edit}
+      </li>`;
+    })
+    .join('');
+  const hidden = decks.filter((d) => !d.revealed && d.beys?.length).length;
+  return `<section class="deck-panel">
+    <div class="dp-head"><b>🌀 出賽牌組</b><span class="muted small">每人 3 顆，依序出場，第 3 顆是王牌（ACE）</span></div>
+    <ul class="dp-list">${rows}</ul>
+    <div class="dp-foot muted small">
+      <span>對手看不到「未公開」的牌組；開始記分或播出場介紹時自動公開。${S.isAdmin() ? '到右上角 📺 大螢幕，在對戰卡片按「▶ 出場介紹」播動畫。' : ''}</span>
+      ${S.isAdmin() && hidden ? `<button class="btn small" data-action="revealAll">全部公開</button>` : ''}
+    </div>
+  </section>`;
 }
 
 function renderDecks(t) {
@@ -2100,6 +2110,12 @@ function renderTournament(t, tab) {
         toast(`「${p.name}」已加入名冊`);
       },
       myDeck: (el) => editDeckFlow(t, el.dataset.pid),
+      revealAll: async () => {
+        if (!(await askConfirm('公開這場比賽所有人的牌組？公開後成員就不能再修改。', { ok: '公開' }))) return;
+        S.revealDecks(t);
+        toast('已公開全部牌組');
+        route();
+      },
       nextRound: () => {
         T.nextRound(t);
         save();
