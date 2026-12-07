@@ -191,10 +191,22 @@ export function stopListening() {
   unsubs = [];
 }
 
+/** 讀取一份社團文件（不監聽）：例如出場 BGM，只在播放時才讀，避免每位成員都下載 */
+export async function getOne(kind, id) {
+  if (!uid || !base) return null;
+  const snap = await F.getDoc(F.doc(db, base, kind, id));
+  if (!snap.exists()) return null;
+  try {
+    return JSON.parse(snap.data().data);
+  } catch {
+    return null;
+  }
+}
+
 // ---------- 寫入 ----------
 /** 權限規則需要的頂層欄位 */
 function metaOf(kind, obj) {
-  if (kind === 'players') return { ownerUid: obj.ownerUid || null };
+  if (kind === 'players' || kind === 'bgms') return { ownerUid: obj.ownerUid || null };
   if (kind === 'boxes') return { ownerUid: obj.ownerUid || null, public: !!obj.public };
   if (kind === 'decks') return { ownerUid: obj.ownerUid || null, tournamentId: obj.tournamentId, revealed: !!obj.revealed };
   return {};

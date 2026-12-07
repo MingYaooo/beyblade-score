@@ -559,6 +559,29 @@ export function saveBox(box) {
   return copy;
 }
 
+// ---------- 出場 BGM（自訂曲，一位玩家一份；只在播放時讀取） ----------
+const bgmCache = new Map();
+/** 讀取玩家的自訂 BGM：{ id, url, name, start, seconds } 或 null */
+export async function loadBgm(playerId) {
+  if (bgmCache.has(playerId)) return bgmCache.get(playerId);
+  let clip = null;
+  if (state.mode === 'cloud') clip = await cloud.getOne('bgms', playerId).catch(() => null);
+  else clip = Local.loadLocal().bgms?.[playerId] || null;
+  bgmCache.set(playerId, clip);
+  return clip;
+}
+export function saveBgm(playerId, clip) {
+  const p = state.players.get(playerId);
+  const obj = { id: playerId, ...clip, ownerUid: p?.ownerUid || null, updatedAt: Date.now() };
+  bgmCache.set(playerId, obj);
+  persist('bgms', obj);
+  return obj;
+}
+export function deleteBgm(playerId) {
+  bgmCache.delete(playerId);
+  unpersist('bgms', playerId);
+}
+
 /** 陀螺資料（自訂陀螺，或內建陀螺的照片；id 與內建陀螺相同時代表覆寫） */
 export function saveBey(b) {
   const copy = { ...b, updatedAt: Date.now() };

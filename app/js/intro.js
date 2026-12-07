@@ -3,7 +3,10 @@
 //      → 選手 2 介紹 → … → 對戰畫面（VS）
 // 操作：自動播放；點畫面 / 空白鍵 / → 下一步；← 上一步；P 暫停；M 靜音；Esc 結束
 //
-// 使用：playIntro({ players: [{ name, avatarHtml, slogan, deck: [{ name, code, imgHtml, type }] }], onClose })
+// 使用：playIntro({ players: [{ name, avatarHtml, slogan, deck: [{ name, code, imgHtml, type }], bgm }], battleBgm, onClose })
+// bgm：{ kind: 'preset', id } 或 { kind: 'custom', url }；選手出場時播各自的 BGM，VS 畫面換成開戰曲
+
+import { createMusic } from './bgm.js';
 
 const DUR = { profile: 2600, bey: 2600, summary: 3200, versus: 4200 };
 const MUTE_KEY = 'beyblade-score:intro-mute';
@@ -178,8 +181,11 @@ function buildSteps(players) {
   return steps;
 }
 
-export function playIntro({ players, onClose }) {
+export function playIntro({ players, battleBgm = { kind: 'preset', id: 'battle' }, onClose }) {
   const steps = buildSteps(players);
+  const music = createMusic();
+  music.setMuted(muted);
+  players.forEach((p) => music.preload(p.bgm));
   let i = 0;
   let paused = false;
   let timer = null;
@@ -220,6 +226,7 @@ export function playIntro({ players, onClose }) {
       flash.classList.add('go');
     }
     stage.innerHTML = render(step, players);
+    music.play(step.kind === 'versus' ? battleBgm : players[step.player]?.bgm);
     progress.textContent = `${i + 1} / ${steps.length}`;
     if (withFx) sfxFor(step, prev);
     schedule();
@@ -232,6 +239,7 @@ export function playIntro({ players, onClose }) {
   };
   const close = () => {
     clearTimeout(timer);
+    music.stop(0.9);
     document.removeEventListener('keydown', onKey, true);
     root.remove();
     document.body.classList.remove('intro-open');
@@ -253,6 +261,7 @@ export function playIntro({ players, onClose }) {
       /* 忽略 */
     }
     root.querySelector('[data-in="mute"]').textContent = muted ? '🔇' : '🔊';
+    music.setMuted(muted);
   };
   function onKey(e) {
     const k = e.key;

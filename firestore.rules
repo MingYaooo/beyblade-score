@@ -77,6 +77,14 @@ service cloud.firestore {
         allow delete: if isAdmin(c) || (isMember(c) && resource.data.ownerUid == request.auth.uid && resource.data.revealed == false);
       }
 
+      // 出場 BGM：成員都能讀（播放出場介紹用）；管理者或本人能改
+      match /bgms/{id} {
+        allow read: if isMember(c);
+        allow create: if isAdmin(c) || (isMember(c) && request.resource.data.ownerUid == request.auth.uid);
+        allow update: if isAdmin(c) || (isMember(c) && resource.data.ownerUid == request.auth.uid && request.resource.data.ownerUid == request.auth.uid);
+        allow delete: if isAdmin(c) || (isMember(c) && resource.data.ownerUid == request.auth.uid);
+      }
+
       match /boxes/{id} {
         // resource == null：還沒建立的陀螺盒（例如成員第一次打開自己的陀螺盒）
         allow read: if isAdmin(c) || (isMember(c) && (resource == null || resource.data.public == true || resource.data.ownerUid == request.auth.uid));

@@ -11,12 +11,13 @@ export function loadLocal() {
       db.beys ??= {};
       db.boxes ??= {};
       db.decks ??= {};
+      db.bgms ??= {};
       return db;
     }
   } catch {
     /* 讀不到就當作空的 */
   }
-  return { tournaments: {}, players: {}, beys: {}, boxes: {}, decks: {} };
+  return { tournaments: {}, players: {}, beys: {}, boxes: {}, decks: {}, bgms: {} };
 }
 
 export function saveLocal(db) {

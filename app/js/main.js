@@ -5,6 +5,7 @@ import { computeCareers, emptyCareer } from './core/career.js';
 import { uid } from './core/util.js';
 import * as C from './catalog.js';
 import { playIntro } from './intro.js';
+import * as BGM from './bgm.js';
 
 
 const app = document.getElementById('app');
@@ -809,6 +810,7 @@ function renderPlayer(id) {
         }
         ${member ? `<div class="muted small">${member.role === 'admin' ? '社團管理者' : '社團成員'}${isMe ? '（這是你）' : ''}</div>` : ''}
       </section>
+      ${editable ? bgmSection(p) : ''}
       <h2 class="section-title">${isMe ? '我的陀螺盒' : '陀螺盒'} ${boxVisible ? `<span class="muted small">（${boxBeys.length} 顆）</span>` : ''}</h2>
       ${
         boxVisible
@@ -848,6 +850,17 @@ function renderPlayer(id) {
     </main>`,
     {
       '@change': async (el) => {
+        if (el.matches('[data-bgmfile]') && el.files?.[0]) {
+          const file = el.files[0];
+          el.value = '';
+          const clip = await bgmTrimDialog(file);
+          if (!clip) return;
+          S.saveBgm(p.id, clip);
+          S.savePlayer({ ...p, bgm: { kind: 'custom' } });
+          toast('出場音樂已儲存');
+          route();
+          return;
+        }
         if (el.matches('[data-boxpublic]')) {
           S.saveBox({ ...box, public: el.checked });
           toast(el.checked ? '陀螺盒已公開' : '陀螺盒已設為不公開');
@@ -878,6 +891,34 @@ function renderPlayer(id) {
         } catch (err) {
           toast(err.message);
         }
+      },
+      bgmPick: (el) => {
+        BGM.stopPreview();
+        S.savePlayer({ ...p, bgm: { kind: 'preset', id: el.dataset.id } });
+        toast(`出場 BGM：${BGM.presetName(el.dataset.id)}`);
+        route();
+      },
+      bgmUseCustom: () => {
+        S.savePlayer({ ...p, bgm: { kind: 'custom' } });
+        toast('出場 BGM：自訂音樂');
+        route();
+      },
+      bgmPreview: (el) => {
+        BGM.preview({ kind: 'preset', id: el.dataset.id }, 8);
+        toast('試聽 8 秒…');
+      },
+      bgmPreviewCustom: async () => {
+        const clip = await S.loadBgm(p.id);
+        if (!clip?.url) return toast('還沒有上傳自訂音樂');
+        BGM.preview({ kind: 'custom', url: clip.url }, 10);
+        toast('試聽 10 秒…');
+      },
+      bgmStop: () => BGM.stopPreview(),
+      bgmDelete: async () => {
+        if (!(await askConfirm('刪除自訂的出場音樂？', { ok: '刪除', danger: true }))) return;
+        S.deleteBgm(p.id);
+        if (p.bgm?.kind === 'custom') S.savePlayer({ ...p, bgm: null });
+        route();
       },
       saveSlogan: () => {
         const slogan = app.querySelector('[data-pslogan]').value.trim();
@@ -1185,6 +1226,105 @@ function ownedBeyDialog(entry, own) {
   });
 }
 
+// ---------- 出場 BGM ----------
+const fmtSec = (x) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, '0')}`;
+
+function bgmSection(p) {
+  const cur = p.bgm || null;
+  const isCustom = cur?.kind === 'custom';
+  const presets = BGM.PRESETS.map(
+    (b) => `<div class="bgm-opt ${cur?.kind === 'preset' && cur.id === b.id ? 'on' : ''}">
+      <button type="button" class="bgm-pick" data-action="bgmPick" data-id="${b.id}"><span class="bgm-radio"></span><span><b>${b.name}</b><small>${b.desc}</small></span></button>
+      <button type="button" class="bgm-play" data-action="bgmPreview" data-id="${b.id}" title="試聽">▶</button>
+    </div>`,
+  ).join('');
+  // 自訂曲的名稱要另外讀
+  setTimeout(async () => {
+    const clip = await S.loadBgm(p.id).catch(() => null);
+    const el = app.querySelector('[data-bgmcustom]');
+    if (!el) return;
+    el.innerHTML = clip?.url
+      ? `<button type="button" class="bgm-pick" data-action="bgmUseCustom"><span class="bgm-radio"></span><span><b>自訂：${esc(clip.name || '我的音樂')}</b><small>從 ${fmtSec(clip.start || 0)} 開始的 ${Math.round(clip.seconds || BGM.CLIP_SECONDS)} 秒</small></span></button>
+         <button type="button" class="bgm-play" data-action="bgmPreviewCustom" title="試聽">▶</button>
+         <button type="button" class="bgm-play" data-action="bgmDelete" title="刪除">🗑</button>`
+      : '<div class="muted small bgm-none">還沒有上傳自訂音樂</div>';
+  }, 0);
+  return `<h2 class="section-title">出場 BGM <span class="muted small">（大螢幕播出場介紹時，輪到你會播這首）</span></h2>
+    <section class="card bgm-card">
+      <div class="bgm-list">${presets}
+        <div class="bgm-opt ${isCustom ? 'on' : ''}" data-bgmcustom><div class="muted small bgm-none">讀取中…</div></div>
+      </div>
+      <div class="row2 bgm-actions">
+        <label class="btn">⬆ 上傳自己的音樂<input type="file" accept="audio/*" hidden data-bgmfile></label>
+        <button type="button" class="btn" data-action="bgmStop">■ 停止試聽</button>
+      </div>
+      <p class="muted tiny">上傳後可以選從哪裡開始播，系統會截取 ${BGM.CLIP_SECONDS} 秒存起來。沒選的話會播預設曲。</p>
+    </section>`;
+}
+
+/** 上傳音樂後：選起點、試聽、截取；回傳 { url, name, start, seconds } 或 null */
+async function bgmTrimDialog(file) {
+  showModal(`<h3 class="modal-title">讀取音樂中…</h3><div class="spinner" style="margin:10px auto"></div>`, { cancel: () => {} });
+  let buffer;
+  try {
+    buffer = await BGM.decodeFile(file);
+  } catch (err) {
+    closeModal();
+    toast(err.message, 5000);
+    return null;
+  }
+  const max = Math.max(0, buffer.duration - BGM.CLIP_SECONDS);
+  const name = file.name.replace(/\.[^.]+$/, '').slice(0, 40);
+  return new Promise((resolve) => {
+    let start = Math.min(30, max); // 很多歌 30 秒左右進副歌
+    const finish = (v) => {
+      BGM.stopBuffer();
+      closeModal();
+      resolve(v);
+    };
+    showModal(
+      `<h3 class="modal-title">選擇播放段落</h3>
+      <div class="muted small">${esc(name)}・全長 ${fmtSec(buffer.duration)}</div>
+      <div class="bgm-trim">
+        <input type="range" min="0" max="${max.toFixed(1)}" step="0.5" value="${start}" data-bgmstart ${max ? '' : 'disabled'}>
+        <div class="bgm-trim-label">從 <b data-bgmlabel>${fmtSec(start)}</b> 開始，播 ${Math.min(BGM.CLIP_SECONDS, Math.round(buffer.duration))} 秒</div>
+      </div>
+      <div class="row2"><button class="btn" data-maction="play">▶ 試聽這段</button><button class="btn" data-maction="stop">■ 停止</button></div>
+      <p class="error small" data-merr hidden></p>
+      <div class="modal-btns"><button class="btn" data-maction="cancel">取消</button><button class="btn primary" data-maction="ok">儲存</button></div>`,
+      {
+        '@input': (el) => {
+          if (!el.matches('[data-bgmstart]')) return;
+          start = Number(el.value);
+          modalRoot.querySelector('[data-bgmlabel]').textContent = fmtSec(start);
+        },
+        '@change': (el) => {
+          if (el.matches('[data-bgmstart]')) BGM.previewBuffer(buffer, start);
+        },
+        play: () => BGM.previewBuffer(buffer, start),
+        stop: () => BGM.stopBuffer(),
+        cancel: () => finish(null),
+        ok: async (el) => {
+          BGM.stopBuffer();
+          el.disabled = true;
+          el.textContent = '處理中…';
+          try {
+            const clip = await BGM.makeClip(buffer, start);
+            if (clip.url.length > 900_000) throw new Error('音樂檔太大，請選短一點的段落');
+            finish({ url: clip.url, name, start, seconds: clip.seconds });
+          } catch (err) {
+            const e = modalRoot.querySelector('[data-merr]');
+            e.textContent = err.message;
+            e.hidden = false;
+            el.disabled = false;
+            el.textContent = '儲存';
+          }
+        },
+      },
+    );
+  });
+}
+
 // ---------- 牌組 ----------
 /** 這位比賽玩家的牌組（看得到才回傳）：[{ ref, photo, entry }] */
 function deckOf(t, pid) {
@@ -1367,8 +1507,19 @@ function renderDecks(t) {
   );
 }
 
+/** 玩家的出場 BGM 來源：自訂曲 → 選的預設曲 → 依位置給預設曲 */
+async function bgmSourceOf(rp, fallback) {
+  const pref = rp?.bgm;
+  if (pref?.kind === 'custom') {
+    const clip = await S.loadBgm(rp.id).catch(() => null);
+    if (clip?.url) return { kind: 'custom', url: clip.url };
+  }
+  if (pref?.kind === 'preset' && pref.id) return { kind: 'preset', id: pref.id };
+  return { kind: 'preset', id: fallback };
+}
+
 /** 播放某場對戰的出場介紹（並公開這兩位的牌組） */
-function startIntro(t, m) {
+async function startIntro(t, m) {
   const pack = (pid) => {
     const info = pinfo(t, pid);
     const rp = info?.rosterId ? S.getPlayer(info.rosterId) : null;
@@ -1381,7 +1532,15 @@ function startIntro(t, m) {
     };
   };
   if (S.isAdmin()) S.revealDecks(t, [m.p1, m.p2]);
-  playIntro({ players: [pack(m.p1), pack(m.p2)], onClose: () => route() });
+  const players = [pack(m.p1), pack(m.p2)];
+  const rps = [m.p1, m.p2].map((pid) => {
+    const rid = pinfo(t, pid)?.rosterId;
+    return rid ? S.getPlayer(rid) : null;
+  });
+  const [b1, b2] = await Promise.all([bgmSourceOf(rps[0], 'hot'), bgmSourceOf(rps[1], 'edm')]);
+  players[0].bgm = b1;
+  players[1].bgm = b2;
+  playIntro({ players, onClose: () => route() });
 }
 
 // ---------- 建立比賽 ----------
