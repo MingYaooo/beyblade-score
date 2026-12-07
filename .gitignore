@@ -1,4 +1,8 @@
 node_modules/
+# Firebase 服務帳戶金鑰（管理員權限），絕對不能上傳
+*firebase-adminsdk*.json
+service-account*.json
+
 # 個人用的資料（例如陀螺圖片包），不上傳 GitHub
 private/
 # 參考用的影片

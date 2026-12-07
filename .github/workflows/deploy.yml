@@ -1,4 +1,4 @@
-name: Test & Deploy to GitHub Pages
+name: Test & Deploy
 
 on:
   push:
@@ -24,8 +24,30 @@ jobs:
           node-version: 22
       - run: npm test
 
-  deploy:
+  # 先發布 Firestore 權限規則，再發布網站（避免新網站被舊規則擋下）
+  rules:
     needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Deploy Firestore rules
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$FIREBASE_SA" ]; then
+            echo "::warning::沒有設定 FIREBASE_SERVICE_ACCOUNT，略過發布 Firestore 規則"
+            exit 0
+          fi
+          printf '%s' "$FIREBASE_SA" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          npx --yes firebase-tools@13.29.1 deploy --only firestore:rules --project beyblade-score --non-interactive
+          rm -f "$RUNNER_TEMP/sa.json"
+
+  deploy:
+    needs: [test, rules]
     runs-on: ubuntu-latest
     environment:
       name: github-pages
