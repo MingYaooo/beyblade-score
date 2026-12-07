@@ -148,6 +148,11 @@ function playerAvatar(t, id, cls = '') {
   if (!p) return avatarHtml('', null, `${cls} av-empty`, id === BYE ? '–' : '?');
   return avatarHtml(p.name, p.avatar, cls);
 }
+/** 名冊玩家的頭像（用名冊 id） */
+function playerAvatarById(rid, cls = '') {
+  const p = S.getPlayer(rid);
+  return p ? avatarHtml(p.name, p.avatar, cls) : avatarHtml('', null, `${cls} av-empty`, '?');
+}
 const rosterAvatar = (p, cls = '') => avatarHtml(p.name, p.avatar, cls);
 
 /** 讀取照片 → 置中裁成正方形、縮成 192px 的 JPEG（約 10KB） */
@@ -314,7 +319,7 @@ function editPlayerDialog(p) {
       S.savePlayer(next);
       careerCache = null;
     },
-    remove: () => deletePlayerFlow(p),
+    remove: S.isAdmin() ? () => deletePlayerFlow(p) : null,
   });
 }
 
@@ -372,13 +377,34 @@ function route() {
   const parts = path.split('/').filter(Boolean);
   document.body.classList.toggle('is-live', parts[0] === 't' && parts[2] === 'live');
   try {
+    // 邀請連結：#/join/{邀請碼}，先記下來，登入後加入社團
+    if (parts[0] === 'join' && parts[1]) {
+      try {
+        sessionStorage.setItem('pendingInvite', parts[1]);
+      } catch {
+        /* 忽略 */
+      }
+      history.replaceState(null, '', '#/');
+      return route();
+    }
     // 登入 / 載入中
     const st = S.status();
+    const pendingInvite = (() => {
+      try {
+        return sessionStorage.getItem('pendingInvite');
+      } catch {
+        return null;
+      }
+    })();
     if (st.configured && !st.authReady && !st.localChosen) return renderLoading('正在確認登入狀態…');
-    if (st.configured && !st.user && !st.localChosen) return renderLogin();
-    if (!st.ready) return renderLoading('正在載入雲端資料…');
+    if (st.configured && !st.user && (!st.localChosen || pendingInvite)) return renderLogin(pendingInvite);
+    if (!st.ready) return renderLoading('正在載入社團資料…');
+    if (st.mode === 'cloud' && st.needsClub) return renderClubSetup(pendingInvite);
+    // 新成員：先連結自己的玩家資料
+    if (st.mode === 'cloud' && !S.isAdmin() && !S.myPlayerId() && parts[0] !== 'settings') return renderOnboard();
 
-    if (parts[0] === 'new') return renderCreate(new URLSearchParams(query || ''));
+    if (parts[0] === 'me') return S.myPlayerId() ? renderPlayer(S.myPlayerId()) : renderRoster();
+    if (parts[0] === 'new') return S.isAdmin() ? renderCreate(new URLSearchParams(query || '')) : renderHome();
     if (parts[0] === 'players') return parts[1] ? renderPlayer(parts[1]) : renderRoster();
     if (parts[0] === 'beys') return renderBeys();
     if (parts[0] === 'settings') return renderSettings();
@@ -405,23 +431,150 @@ function renderMissing() {
   mount(`${topbar('找不到比賽', { back: '/' })}<main class="page"><div class="empty">這場比賽不存在，可能已被刪除，或還在同步中。</div></main>`);
 }
 
-function renderLogin() {
+function renderLogin(invite) {
   const st = S.status();
   mount(
     `<main class="page center-screen login">
       <span class="logo big" aria-hidden="true"></span>
       <h1>陀螺賽事計分</h1>
-      <p class="muted">登入後，比賽與玩家名冊會存在雲端，<br>手機和電腦可以即時同步。</p>
+      ${
+        invite
+          ? '<p class="invite-note">🎉 你收到了社團邀請！<br>用 Google 帳號登入後就能加入。</p>'
+          : '<p class="muted">登入後，比賽與玩家名冊會存在雲端，<br>手機和電腦可以即時同步。</p>'
+      }
       ${st.error ? `<p class="error">${esc(st.error)}</p>` : ''}
       <button class="btn primary block big" data-action="signin">使用 Google 帳號登入</button>
-      <button class="btn ghost block" data-action="local">先使用本機模式</button>
-      <p class="muted small">本機模式的資料只存在這台裝置，之後登入時會自動上傳。</p>
+      ${
+        invite
+          ? ''
+          : `<button class="btn ghost block" data-action="local">先使用本機模式</button>
+      <p class="muted small">本機模式的資料只存在這台裝置。</p>`
+      }
     </main>`,
     {
       signin: () => S.signIn(),
       local: () => {
         S.chooseLocal();
         route();
+      },
+    },
+  );
+}
+
+// ---------- 社團：加入 / 建立 ----------
+function renderClubSetup(invite) {
+  const st = S.status();
+  const who = esc(st.user?.email || st.user?.name || '');
+  mount(
+    `<main class="page center-screen login">
+      <span class="logo big" aria-hidden="true"></span>
+      <h1>${invite ? '加入社團' : '還沒有加入社團'}</h1>
+      <p class="muted small">目前登入：${who}</p>
+      ${st.error ? `<p class="error">${esc(st.error)}</p>` : ''}
+      ${
+        invite
+          ? `<p>按下面的按鈕，用這個帳號加入社團。</p>
+             <button class="btn primary block big" data-action="join">加入社團</button>`
+          : `<p class="muted">請向社團管理者索取<b>邀請連結</b>，打開連結就能加入。</p>
+             <details class="setup-admin"><summary>我是管理者，要建立社團</summary>
+               <p class="muted small">建立後你會是管理者，原本的比賽、名冊和陀螺資料會自動搬進社團。</p>
+               <input type="text" maxlength="30" placeholder="社團名稱，例如：週末陀螺社" data-clubname>
+               <button class="btn primary block" data-action="create">建立社團</button>
+             </details>`
+      }
+      <button class="btn ghost block" data-action="signout">換一個帳號登入</button>
+    </main>`,
+    {
+      join: async (el) => {
+        el.disabled = true;
+        el.textContent = '加入中…';
+        try {
+          await S.joinClub(invite);
+          try {
+            sessionStorage.removeItem('pendingInvite');
+          } catch {
+            /* 忽略 */
+          }
+          toast('已加入社團！', 3000);
+          go('/');
+        } catch (err) {
+          toast(err.message, 5000);
+          el.disabled = false;
+          el.textContent = '加入社團';
+        }
+      },
+      create: async (el) => {
+        const name = app.querySelector('[data-clubname]').value.trim() || '陀螺社團';
+        el.disabled = true;
+        el.textContent = '建立中…（正在搬移資料）';
+        try {
+          const r = await S.createClub(name);
+          toast(`社團已建立${r.moved ? `，已搬移 ${r.moved} 筆資料` : ''}`, 4000);
+          go('/settings');
+        } catch (err) {
+          toast(err.message, 6000);
+          el.disabled = false;
+          el.textContent = '建立社團';
+        }
+      },
+      signout: () => S.signOut(),
+    },
+  );
+}
+
+/** 新成員：連結名冊上的自己，或建立新的玩家資料 */
+function renderOnboard() {
+  const st = S.status();
+  const unclaimed = S.listPlayers().filter((p) => !p.ownerUid);
+  const cards = unclaimed
+    .map((p) => `<button type="button" class="pick" data-action="claim" data-id="${p.id}">${rosterAvatar(p, 'av-md')}<span class="pick-name">${esc(p.name)}</span></button>`)
+    .join('');
+  const ap = addPlayerHandlers(renderOnboard, null, 'ob');
+  mount(
+    `${topbar(`歡迎加入${st.club?.name ? `「${st.club.name}」` : '社團'}`, { sub: '先設定你的玩家資料' })}
+    <main class="page">
+      ${
+        unclaimed.length
+          ? `<section class="card"><label class="label">你是名冊上的哪一位？</label>
+          <p class="muted small">點選你自己，你過去的比賽戰績都會保留。</p>
+          <div class="pick-grid">${cards}</div></section>`
+          : ''
+      }
+      <section class="card"><label class="label">${unclaimed.length ? '都不是？建立新的玩家資料' : '建立你的玩家資料'}</label>
+        <div class="add-row">
+          ${avatarPicker(newPlayerDraft.name, newPlayerDraft.avatar, 'data-ob-avatar', '+')}
+          <input type="text" maxlength="20" placeholder="你的名字" value="${esc(newPlayerDraft.name || st.user?.name || '')}" data-ob-name data-enter="createMe">
+          <button type="button" class="btn primary small" data-action="createMe">建立</button>
+        </div>
+      </section>
+      <p class="muted small center">之後可以在「我的資料」修改名字、照片和陀螺盒。</p>
+    </main>`,
+    {
+      '@input': (el) => ap.input(el),
+      '@change': (el) => ap.change(el),
+      removeAvatar: (el) => ap.removeAvatar(el),
+      claim: async (el) => {
+        const p = S.getPlayer(el.dataset.id);
+        if (!(await askConfirm(`確定你就是「${p.name}」嗎？`, { ok: '是我' }))) return;
+        try {
+          await S.claimPlayer(p.id);
+          toast(`你好，${p.name}！`);
+          go('/me');
+        } catch (err) {
+          toast(err.message, 5000);
+        }
+      },
+      createMe: async () => {
+        const name = (app.querySelector('[data-ob-name]')?.value || '').trim();
+        if (!name) return toast('請輸入名字');
+        try {
+          await S.createMyPlayer({ name, avatar: newPlayerDraft.avatar });
+          newPlayerDraft = { name: '', avatar: null, temp: false };
+          toast(`你好，${name}！`);
+          go('/me');
+        } catch (err) {
+          toast(err.message, 5000);
+        }
       },
     },
   );
@@ -457,14 +610,15 @@ function renderHome() {
     .join('');
   const note =
     st.mode === 'cloud'
-      ? `已登入 ${esc(st.user.email || st.user.name || '')}，資料會即時同步到雲端。`
+      ? `${esc(st.club?.name || '社團')}・${S.isAdmin() ? '管理者' : '成員'}・${esc(st.user.email || st.user.name || '')}`
       : st.configured
         ? '目前是本機模式，資料只存在這台裝置。到「同步與備份」可以登入雲端。'
         : '資料儲存在這台裝置的瀏覽器中，換裝置前請先匯出備份。';
   mount(
     `${topbar('陀螺賽事計分')}
     <main class="page">
-      <a class="btn primary block big" href="#/new?fresh">＋ 建立新比賽</a>
+      ${S.isAdmin() ? '<a class="btn primary block big" href="#/new?fresh">＋ 建立新比賽</a>' : ''}
+      ${S.myPlayerId() ? `<a class="btn ${S.isAdmin() ? '' : 'primary'} block me-btn" href="#/me">${playerAvatarById(S.myPlayerId(), 'av-sm')} 我的資料與陀螺盒</a>` : ''}
       <div class="home-nav">
         <a class="btn" href="#/players">👥 玩家名冊</a>
         <a class="btn" href="#/beys">🌀 陀螺圖鑑</a>
@@ -563,12 +717,14 @@ function renderRoster() {
   const rows = players
     .map((p) => {
       const c = careerOf(p.id);
-      return `<a class="card p-row" href="#/players/${p.id}">
+      const mine = S.myPlayerId() === p.id;
+      const linked = S.status().mode === 'cloud' && p.ownerUid;
+      return `<a class="card p-row ${mine ? 'is-me' : ''}" href="#/players/${p.id}">
         ${rosterAvatar(p, 'av-md')}
-        <div class="p-main"><div class="p-name">${esc(p.name)}</div>
+        <div class="p-main"><div class="p-name">${esc(p.name)}${mine ? ' <span class="tag-me">我</span>' : ''}${linked && !mine ? ' <span class="tag-member" title="已連結社團成員帳號">成員</span>' : ''}</div>
           <div class="muted small">${c.entered ? `${c.entered} 場比賽・${c.wins} 勝 ${c.losses} 敗` : '還沒有比賽紀錄'}</div></div>
         ${c.titles ? `<span class="chip chip-done">🏆 × ${c.titles}</span>` : ''}
-        <button type="button" class="row-edit" data-action="edit" data-id="${p.id}" aria-label="編輯 ${esc(p.name)}">✎</button>
+        ${S.canEditPlayer(p) ? `<button type="button" class="row-edit" data-action="edit" data-id="${p.id}" aria-label="編輯 ${esc(p.name)}">✎</button>` : ''}
       </a>`;
     })
     .join('');
@@ -576,8 +732,12 @@ function renderRoster() {
   mount(
     `${topbar('玩家名冊', { back: '/', sub: `${players.length} 位玩家` })}
     <main class="page">
-      <section class="card"><label class="label">新增玩家</label>${addPlayerForm()}
-        <p class="muted small">點頭像可以拍照或選照片。</p></section>
+      ${
+        S.isAdmin()
+          ? `<section class="card"><label class="label">新增玩家</label>${addPlayerForm()}
+        <p class="muted small">點頭像可以拍照或選照片。有帳號的成員可以用邀請連結加入，自己管理資料。</p></section>`
+          : ''
+      }
       ${rows || '<div class="empty">名冊還是空的，先新增幾位玩家吧！</div>'}
     </main>`,
     {
@@ -620,26 +780,54 @@ function renderPlayer(id) {
     )
     .join('');
 
+  const editable = S.canEditPlayer(p);
+  const isMe = S.myPlayerId() === p.id;
+  const box = S.getBox(p.id) || { id: p.id, beys: [], public: true };
+  const boxVisible = S.canSeeBox(p.id);
+  const boxBeys = box.beys || [];
+  const member = S.status().mode === 'cloud' ? S.memberOfPlayer(p.id) : null;
+
   mount(
-    `${topbar(p.name, { back: '/players', sub: '玩家資料' })}
+    `${topbar(p.name, { back: '/players', sub: isMe ? '我的資料' : '玩家資料' })}
     <main class="page">
       <section class="card profile">
-        ${avatarPicker(p.name, p.avatar, 'data-pavatar', undefined, 'av-xxl')}
-        <div class="profile-name">
+        ${editable ? avatarPicker(p.name, p.avatar, 'data-pavatar', undefined, 'av-xxl') : rosterAvatar(p, 'av-xxl')}
+        ${
+          editable
+            ? `<div class="profile-name">
           <input type="text" maxlength="20" value="${esc(p.name)}" data-pname data-enter="rename">
           <button class="btn small" data-action="rename">儲存名字</button>
         </div>
+        <div class="profile-name">
+          <input type="text" maxlength="24" value="${esc(p.slogan || '')}" placeholder="個人口號，例如：全力出擊！" data-pslogan data-enter="saveSlogan">
+          <button class="btn small" data-action="saveSlogan">儲存口號</button>
+        </div>`
+            : `<div class="profile-show"><b>${esc(p.name)}</b>${p.slogan ? `<div class="slogan">「${esc(p.slogan)}」</div>` : ''}</div>`
+        }
+        ${member ? `<div class="muted small">${member.role === 'admin' ? '社團管理者' : '社團成員'}${isMe ? '（這是你）' : ''}</div>` : ''}
       </section>
-      <h2 class="section-title">我的陀螺 <span class="muted small">（${(p.beys || []).length} 顆）</span></h2>
-      <section class="card"><div class="my-beys">
-        ${(p.beys || [])
+      <h2 class="section-title">${isMe ? '我的陀螺盒' : '陀螺盒'} ${boxVisible ? `<span class="muted small">（${boxBeys.length} 顆）</span>` : ''}</h2>
+      ${
+        boxVisible
+          ? `<section class="card">
+        ${
+          editable
+            ? `<label class="switch-row box-public"><span>公開給社團成員看<br><span class="muted small">${box.public !== false ? '其他成員看得到你的陀螺盒' : '只有你和管理者看得到'}</span></span>
+          <input type="checkbox" class="switch" ${box.public !== false ? 'checked' : ''} data-boxpublic></label>`
+            : ''
+        }
+        <div class="my-beys">
+        ${boxBeys
           .map((own, i) => {
             const e = C.getBeyEntry(own.ref);
-            return `<button type="button" class="bey-chip" data-action="ownBey" data-i="${i}">${beyImg(e, 'bey-md', own.photo)}<span class="bey-chip-name">${esc(e ? e.name : '已刪除')}</span>${e?.code ? `<span class="muted tiny">${esc(e.code)}</span>` : ''}</button>`;
+            return `<button type="button" class="bey-chip" ${editable ? `data-action="ownBey" data-i="${i}"` : ''}>${beyImg(e, 'bey-md', own.photo)}<span class="bey-chip-name">${esc(e ? e.name : '已刪除')}</span>${e?.code ? `<span class="muted tiny">${esc(e.code)}</span>` : ''}</button>`;
           })
           .join('')}
-        <button type="button" class="bey-chip add" data-action="addBey"><span class="bey-img bey-md bey-add">＋</span><span class="bey-chip-name">新增陀螺</span></button>
-      </div></section>
+        ${editable ? '<button type="button" class="bey-chip add" data-action="addBey"><span class="bey-img bey-md bey-add">＋</span><span class="bey-chip-name">新增陀螺</span></button>' : ''}
+        ${!editable && !boxBeys.length ? '<div class="empty small">還沒有登記陀螺</div>' : ''}
+      </div></section>`
+          : '<section class="card"><div class="empty small">🔒 這位玩家的陀螺盒沒有公開</div></section>'
+      }
       <h2 class="section-title">生涯戰績</h2>
       <div class="stat-grid">
         ${stat('參加比賽', c.entered)}
@@ -653,11 +841,17 @@ function renderPlayer(id) {
       <section class="card">${finRows}</section>
       <h2 class="section-title">參賽紀錄</h2>
       ${history || '<div class="empty">還沒有比賽紀錄</div>'}
-      <div class="stack"><button class="btn block danger" data-action="delete">從名冊刪除</button></div>
+      ${S.isAdmin() ? '<div class="stack"><button class="btn block danger" data-action="delete">從名冊刪除</button></div>' : ''}
     </main>`,
     {
       '@change': async (el) => {
-        if (!el.matches('[data-pavatar]') || !el.files?.[0]) return;
+        if (el.matches('[data-boxpublic]')) {
+          S.saveBox({ ...box, public: el.checked });
+          toast(el.checked ? '陀螺盒已公開' : '陀螺盒已設為不公開');
+          route();
+          return;
+        }
+        if (!editable || !el.matches('[data-pavatar]') || !el.files?.[0]) return;
         try {
           S.savePlayer({ ...p, avatar: await imageToAvatar(el.files[0]) });
         } catch (err) {
@@ -682,30 +876,37 @@ function renderPlayer(id) {
           toast(err.message);
         }
       },
+      saveSlogan: () => {
+        const slogan = app.querySelector('[data-pslogan]').value.trim();
+        S.savePlayer({ ...p, slogan });
+        toast(slogan ? '口號已更新' : '已清除口號');
+        app.querySelector('[data-pslogan]').blur();
+        route();
+      },
       delete: async () => {
         if (await deletePlayerFlow(p)) go('/players');
       },
       addBey: async () => {
-        const cur = (p.beys || []).map((b) => b.ref);
-        const next = await beyPicker(`${p.name} 的陀螺`, cur);
+        const cur = boxBeys.map((b) => b.ref);
+        const next = await beyPicker(`${p.name} 的陀螺盒`, cur);
         if (!next) return;
-        const old = new Map((p.beys || []).map((b) => [b.ref, b]));
-        S.savePlayer({ ...p, beys: next.map((ref) => old.get(ref) || { ref }) });
+        const old = new Map(boxBeys.map((b) => [b.ref, b]));
+        S.saveBox({ ...box, beys: next.map((ref) => old.get(ref) || { ref }) });
         route();
       },
       ownBey: async (el) => {
         const i = Number(el.dataset.i);
-        const own = p.beys[i];
+        const own = boxBeys[i];
         const res = await ownedBeyDialog(C.getBeyEntry(own.ref), own);
         if (!res) return;
-        const beys = [...p.beys];
+        const beys = [...boxBeys];
         if (res.action === 'remove') beys.splice(i, 1);
         else {
           const nb = { ref: own.ref };
           if (res.photo) nb.photo = res.photo;
           beys[i] = nb;
         }
-        S.savePlayer({ ...p, beys });
+        S.saveBox({ ...box, beys });
         route();
       },
     },
@@ -1401,7 +1602,7 @@ function groupHint(t, g, st) {
 }
 
 function matchCard(t, m, metBefore = 0) {
-  const clickable = m.status === 'ready' || m.status === 'done';
+  const clickable = (m.status === 'ready' || m.status === 'done') && S.isAdmin();
   const r = m.result;
   const live = m.live ? scoreFromBattles(m.live.battles) : null;
   const sc1 = r ? r.score1 : live ? live[0] : '';
@@ -1498,13 +1699,13 @@ function renderMatchesTab(t, st) {
   if (st.finished) {
     banner = podiumBlock(t, st);
   } else if (st.action?.type === 'nextRound') {
-    banner = `<div class="banner"><div>第 ${t.swissRound} 輪已全部完成</div><button class="btn primary" data-action="nextRound">產生第 ${st.action.round} 輪配對</button></div>`;
+    banner = `<div class="banner"><div>第 ${t.swissRound} 輪已全部完成</div>${S.isAdmin() ? `<button class="btn primary" data-action="nextRound">產生第 ${st.action.round} 輪配對</button>` : '<div class="muted small">等待管理者產生下一輪配對</div>'}</div>`;
   } else if (st.action?.type === 'startPlayoff') {
     const top = st.standings
       .slice(0, st.action.count)
       .map((r) => esc(nameOf(t, r.id)))
       .join('、');
-    banner = `<div class="banner"><div>${T.FORMATS[t.format].name}已結束，前 ${st.action.count} 名：${top}</div><button class="btn primary" data-action="playoff">進入${st.action.count === 2 ? '冠軍戰' : '淘汰賽'}</button></div>`;
+    banner = `<div class="banner"><div>${T.FORMATS[t.format].name}已結束，前 ${st.action.count} 名：${top}</div>${S.isAdmin() ? `<button class="btn primary" data-action="playoff">進入${st.action.count === 2 ? '冠軍戰' : '淘汰賽'}</button>` : '<div class="muted small">等待管理者開始決賽</div>'}</div>`;
   } else if (t.format === 'swiss') {
     banner = `<div class="progress muted small">第 ${t.swissRound} / ${t.settings.swissRounds} 輪・本輪還有 ${st.readyCount} 場</div>`;
   } else {
@@ -1612,7 +1813,9 @@ function renderInfoTab(t) {
           const extra = info.rosterId
             ? ''
             : `<span class="tag-temp">${p.temp ? '臨時' : '不在名冊'}</span><button type="button" class="btn small join-btn" data-action="joinRoster" data-pid="${p.id}">加入名冊</button>`;
-          return `<li><span class="seed-no">${p.seed}</span>${avatarPicker(info.name, info.avatar, `data-pavatar="${p.id}"`)}${nm}${extra}</li>`;
+          const rp = info.rosterId ? S.getPlayer(info.rosterId) : null;
+          const canPic = rp ? S.canEditPlayer(rp) : S.isAdmin();
+          return `<li><span class="seed-no">${p.seed}</span>${canPic ? avatarPicker(info.name, info.avatar, `data-pavatar="${p.id}"`) : avatarHtml(info.name, info.avatar, 'av-md')}${nm}${S.isAdmin() ? extra : info.rosterId ? '' : `<span class="tag-temp">${p.temp ? '臨時' : '不在名冊'}</span>`}</li>`;
         })
         .join('')}</ol></section>
     <section class="card"><label class="label">計分規則（Beyblade X）</label>
@@ -1621,10 +1824,14 @@ function renderInfoTab(t) {
     </section>
     <div class="stack">
       <a class="btn block" href="#/t/${t.id}/live">📺 大螢幕模式</a>
-      <button class="btn block" data-action="rename">修改比賽名稱</button>
+      ${
+        S.isAdmin()
+          ? `<button class="btn block" data-action="rename">修改比賽名稱</button>
       <a class="btn block" href="#/new?from=${t.id}">用同一批玩家再開一場</a>
       <button class="btn block" data-action="export">匯出這場比賽（JSON）</button>
-      <button class="btn block danger" data-action="delete">刪除這場比賽</button>
+      <button class="btn block danger" data-action="delete">刪除這場比賽</button>`
+          : ''
+      }
     </div>`;
 }
 
@@ -1732,7 +1939,7 @@ const matchMode = {};
 function renderMatch(t, mid) {
   const st = T.getState(t);
   const m = st.matches.find((x) => x.id === mid);
-  if (!m || (m.status !== 'ready' && m.status !== 'done')) return go(`/t/${t.id}`);
+  if (!S.isAdmin() || !m || (m.status !== 'ready' && m.status !== 'done')) return go(`/t/${t.id}`);
 
   const r = m.result;
   const mode = matchMode[`${t.id}/${mid}`] || (r && r.mode === 'quick' ? 'quick' : 'battle');
@@ -1998,11 +2205,66 @@ function renderSettings() {
       <button class="btn primary block" data-action="signin">使用 Google 帳號登入</button>`;
   }
   const pending = S.pendingLocalUpload();
+  const inClub = st.mode === 'cloud' && st.me;
+  const admin = S.isAdmin();
+  let clubCard = '';
+  if (inClub) {
+    const players = S.listPlayers();
+    const memberRows = S.listMembers()
+      .map((m) => {
+        const self = m.uid === S.myUid();
+        const ownerName = (p) => {
+          if (!p.ownerUid || p.ownerUid === m.uid) return '';
+          const o = S.listMembers().find((x) => x.uid === p.ownerUid);
+          return `（目前是 ${o?.name || '其他成員'}）`;
+        };
+        const opts = [`<option value="">（未連結玩家）</option>`]
+          .concat(players.map((p) => `<option value="${p.id}" ${p.id === m.playerId ? 'selected' : ''}>${esc(p.name)}${esc(ownerName(p))}</option>`))
+          .join('');
+        const linked = m.playerId ? S.getPlayer(m.playerId) : null;
+        return `<li class="member-row">
+          ${m.photo ? `<span class="av av-md"><img src="${esc(m.photo)}" alt="" referrerpolicy="no-referrer"></span>` : avatarHtml(m.name, null, 'av-md')}
+          <div class="p-main"><div class="p-name">${esc(m.name || m.email || '成員')}${self ? ' <span class="tag-me">我</span>' : ''} <span class="tag-role ${m.role}">${m.role === 'admin' ? '管理者' : '成員'}</span></div>
+            <div class="muted small">${esc(m.email || '')}</div>
+            ${
+              admin
+                ? `<select class="member-link" data-link="${m.uid}" aria-label="連結到名冊玩家">${opts}</select>`
+                : `<div class="muted small">${linked ? `玩家：${esc(linked.name)}` : '尚未連結玩家'}</div>`
+            }
+          </div>
+          ${
+            admin && !self
+              ? `<div class="member-actions"><button class="btn small" data-action="toggleRole" data-uid="${m.uid}">${m.role === 'admin' ? '改為成員' : '設為管理者'}</button>
+                 <button class="btn small danger" data-action="kick" data-uid="${m.uid}">移出</button></div>`
+              : ''
+          }
+        </li>`;
+      })
+      .join('');
+    clubCard = `<section class="card"><label class="label">社團：${esc(st.club?.name || '')}</label>
+      ${
+        admin
+          ? `<p class="muted small">把邀請連結傳給朋友，或讓他用手機掃 QR Code。對方用 Google 帳號登入後就會加入社團。</p>
+        <div class="invite-box">
+          <div class="qr" data-qr></div>
+          <input type="text" readonly value="${esc(S.inviteLink())}" data-invite>
+          <div class="row2"><button class="btn" data-action="copyInvite">複製連結</button><button class="btn" data-action="shareInvite">分享</button></div>
+          <div class="row2"><button class="btn small" data-action="renameClub">修改社團名稱</button><button class="btn small" data-action="newInvite">重新產生連結</button></div>
+          <p class="muted tiny">重新產生後，舊的邀請連結就不能再用來加入（已加入的人不受影響）。</p>
+        </div>`
+          : `<p class="muted small">你是社團成員：可以管理自己的資料和陀螺盒，查看所有比賽。比賽和比分由管理者記錄。</p>`
+      }
+      <h3 class="section-title">成員（${S.listMembers().length}）</h3>
+      <ul class="member-list">${memberRows}</ul>
+      ${admin ? '' : '<button class="btn block danger" data-action="leave">離開社團</button>'}
+    </section>`;
+  }
   mount(
-    `${topbar('同步與備份', { back: '/' })}
+    `${topbar(inClub ? '社團與設定' : '同步與備份', { back: '/' })}
     <main class="page">
       ${st.error ? `<div class="notice error-box">${esc(st.error)}</div>` : ''}
-      <section class="card"><label class="label">雲端同步</label>${cloudCard}</section>
+      ${clubCard}
+      <section class="card"><label class="label">帳號</label>${cloudCard}</section>
       ${
         pending
           ? `<section class="card"><label class="label">這台裝置的本機資料</label>
@@ -2010,20 +2272,24 @@ function renderSettings() {
         <button class="btn primary block" data-action="upload">上傳到雲端</button></section>`
           : ''
       }
-      <section class="card"><label class="label">完整備份</label>
-        <p class="muted small">把所有比賽、玩家名冊和照片存成一個檔案。匯入時同名玩家會自動合併。</p>
+      ${
+        admin
+          ? `<section class="card"><label class="label">完整備份</label>
+        <p class="muted small">把所有比賽、玩家名冊、陀螺盒和照片存成一個檔案。匯入時同名玩家會自動合併。</p>
         <div class="stack">
           <button class="btn block" data-action="export">匯出完整備份</button>
           <label class="btn block">匯入備份檔<input type="file" accept="application/json,.json" hidden data-import></label>
         </div>
       </section>
       <section class="card"><label class="label">清除資料</label>
-        <p class="muted small">清除測試用的資料。${st.mode === 'cloud' ? '會同時從雲端刪除，所有登入同一帳號的裝置都會一起清空。' : ''}刪除後無法復原，建議先匯出備份。</p>
+        <p class="muted small">清除測試用的資料。${st.mode === 'cloud' ? '會從社團雲端刪除，所有成員都會一起看不到。' : ''}刪除後無法復原，建議先匯出備份。</p>
         <div class="stack">
           <button class="btn block danger" data-action="clearT">刪除所有比賽（保留玩家名冊）</button>
           <button class="btn block danger" data-action="clearAll">刪除所有比賽和玩家名冊</button>
         </div>
-      </section>
+      </section>`
+          : ''
+      }
       <p class="muted tiny center">陀螺資料來源：<a class="link" href="${C.SOURCE_URL}" target="_blank" rel="noopener">${C.SOURCE_NAME}</a>（經站長同意）</p>
     </main>`,
     {
@@ -2068,6 +2334,23 @@ function renderSettings() {
         download(`陀螺計分備份-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.json`, S.exportAll());
       },
       '@change': async (el) => {
+        if (el.matches('[data-link]')) {
+          const target = el.value ? S.getPlayer(el.value) : null;
+          if (target?.ownerUid && target.ownerUid !== el.dataset.link) {
+            const o = S.listMembers().find((x) => x.uid === target.ownerUid);
+            if (!(await askConfirm(`「${target.name}」目前連結到 ${o?.name || '其他成員'}。改連給這位成員後，${o?.name || '原本的成員'} 會變成未連結。確定嗎？`))) {
+              route();
+              return;
+            }
+          }
+          try {
+            await S.linkMember(el.dataset.link, el.value || null);
+            toast(el.value ? `已連結到「${S.getPlayer(el.value)?.name}」` : '已取消連結');
+          } catch (err) {
+            toast(err.message, 5000);
+          }
+          return;
+        }
         if (!el.matches('[data-import]') || !el.files?.[0]) return;
         try {
           const r = await S.importData(JSON.parse(await el.files[0].text()));
@@ -2078,8 +2361,90 @@ function renderSettings() {
           toast('匯入失敗：' + err.message, 5000);
         }
       },
+      copyInvite: async () => {
+        const link = S.inviteLink();
+        try {
+          await navigator.clipboard.writeText(link);
+          toast('已複製邀請連結');
+        } catch {
+          const inp = app.querySelector('[data-invite]');
+          inp.select();
+          toast('請長按連結複製');
+        }
+      },
+      shareInvite: async () => {
+        const link = S.inviteLink();
+        if (navigator.share) {
+          try {
+            await navigator.share({ title: `加入「${st.club?.name || '陀螺社團'}」`, text: '用這個連結加入陀螺社團，登入 Google 帳號就能加入：', url: link });
+          } catch {
+            /* 使用者取消 */
+          }
+        } else handlers.copyInvite();
+      },
+      renameClub: async () => {
+        const name = await askText('社團名稱', st.club?.name || '');
+        if (!name) return;
+        await S.renameClub(name);
+        toast('社團名稱已更新');
+      },
+      newInvite: async () => {
+        if (!(await askConfirm('重新產生邀請連結？舊的連結就不能再用來加入了。', { ok: '重新產生' }))) return;
+        await S.regenerateInvite();
+        toast('已產生新的邀請連結');
+      },
+      toggleRole: async (el) => {
+        const m = S.listMembers().find((x) => x.uid === el.dataset.uid);
+        const next = m.role === 'admin' ? 'member' : 'admin';
+        const msg = next === 'admin' ? `把「${m.name}」設為管理者？管理者可以建立比賽、記分、管理所有資料。` : `把「${m.name}」改為一般成員？`;
+        if (!(await askConfirm(msg))) return;
+        await S.setMemberRole(m.uid, next);
+      },
+      kick: async (el) => {
+        const m = S.listMembers().find((x) => x.uid === el.dataset.uid);
+        if (!(await askConfirm(`把「${m.name}」移出社團？他的玩家資料和戰績會保留在名冊。`, { ok: '移出', danger: true }))) return;
+        await S.removeMember(m.uid);
+        toast('已移出社團');
+      },
+      leave: async () => {
+        if (!(await askConfirm('確定要離開社團？你的玩家資料和戰績會保留在社團名冊。', { ok: '離開', danger: true }))) return;
+        await S.leaveClub();
+        go('/');
+      },
     },
   );
+  if (inClub && admin) drawInviteQr();
+}
+
+/** 邀請連結的 QR Code（第一次用到時才載入產生 QR 的小程式庫） */
+let qrLib = null;
+function drawInviteQr() {
+  const box = app.querySelector('[data-qr]');
+  const link = S.inviteLink();
+  if (!box || !link) return;
+  qrLib ??= new Promise((resolve, reject) => {
+    if (window.qrcode) return resolve(window.qrcode);
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';
+    s.onload = () => resolve(window.qrcode);
+    s.onerror = () => {
+      qrLib = null;
+      reject(new Error('QR Code 載入失敗'));
+    };
+    document.head.appendChild(s);
+  });
+  qrLib
+    .then((qrcode) => {
+      const qr = qrcode(0, 'M');
+      qr.addData(link);
+      qr.make();
+      const el = app.querySelector('[data-qr]');
+      if (el) el.innerHTML = qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true });
+    })
+    .catch(() => {
+      const el = app.querySelector('[data-qr]');
+      if (el) el.innerHTML = '<div class="muted small">（離線時無法顯示 QR Code，請用複製連結）</div>';
+    });
 }
 
 // ---------- 資料變動時重新繪製 ----------

@@ -20,20 +20,9 @@
 1. 左側選單「建構」→「Firestore Database」→「建立資料庫」
 2. 位置選 **`asia-east1`（台灣）**，建立後無法更改
 3. 選「以正式版模式啟動（production mode）」→ 建立
-4. 建立好之後，上方「規則（Rules）」分頁，把內容整個換成下面這段，按「發布」：
+4. 建立好之後，上方「規則（Rules）」分頁，把內容整個換成專案裡 [`firestore.rules`](firestore.rules) 的內容，按「發布」。
 
-```
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    match /users/{userId}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
-    }
-  }
-}
-```
-
-（這段規則的意思是：每個 Google 帳號只能讀寫自己的資料，其他人都看不到。）
+（規則的意思：只有社團成員看得到社團資料；比賽只有管理者能改；成員只能改自己的玩家資料和陀螺盒；不公開的陀螺盒只有本人和管理者看得到。）
 
 ## 4. 取得網頁設定碼
 1. 左上角齒輪 ⚙ →「專案設定」

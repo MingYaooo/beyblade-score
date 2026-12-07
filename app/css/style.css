@@ -551,6 +551,33 @@ body.modal-open { overflow: hidden; }
 .pick-row.on .pick-check { background: var(--accent); color: #1b0d00; }
 .pick-count { align-self: center; }
 
+/* ---------- 社團 / 成員 ---------- */
+.invite-note { background: rgba(255, 176, 32, 0.12); border: 1px solid rgba(255, 176, 32, 0.4); border-radius: 12px; padding: 12px 16px; color: var(--accent2); font-weight: 600; line-height: 1.6; }
+.setup-admin { width: 100%; text-align: left; margin-top: 8px; }
+.setup-admin summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; text-align: center; padding: 6px; }
+.setup-admin[open] { display: grid; gap: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.me-btn { margin-top: 10px; gap: 10px; }
+.tag-me, .tag-member, .tag-role { font-size: 0.68rem; font-weight: 700; padding: 1px 7px; border-radius: 99px; vertical-align: middle; white-space: nowrap; }
+.tag-me { background: var(--accent); color: #1b0d00; }
+.tag-member { background: rgba(47, 208, 138, 0.15); color: var(--ok); }
+.tag-role { background: var(--card2); color: var(--muted); }
+.tag-role.admin { background: rgba(255, 176, 32, 0.18); color: var(--accent2); }
+.p-row.is-me { border-color: rgba(255, 122, 26, 0.6); }
+.invite-box { display: grid; gap: 10px; justify-items: stretch; }
+.qr { justify-self: center; width: 190px; height: 190px; background: #fff; border-radius: 12px; padding: 6px; display: grid; place-items: center; }
+.qr svg { width: 100%; height: 100%; }
+.qr .muted { color: #555; text-align: center; padding: 8px; }
+.invite-box input { font-size: 0.85rem; color: var(--muted); }
+.member-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.member-row { display: flex; align-items: flex-start; gap: 10px; background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; padding: 10px; flex-wrap: wrap; }
+.member-row .p-main { min-width: 160px; }
+.member-link { margin-top: 6px; width: 100%; background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 0.85rem; }
+.member-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.member-actions .btn { min-height: 34px; padding: 4px 10px; font-size: 0.8rem; }
+.profile-show { text-align: center; font-size: 1.3rem; }
+.slogan { color: var(--accent2); font-size: 0.95rem; margin-top: 4px; }
+.box-public { margin-bottom: 12px; font-weight: 600; }
+
 /* ---------- 大螢幕模式 ---------- */
 body.is-live { background: #070b16; }
 .live { min-height: 100vh; display: flex; flex-direction: column; }

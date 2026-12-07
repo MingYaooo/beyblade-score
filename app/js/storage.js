@@ -9,12 +9,13 @@ export function loadLocal() {
     if (db && typeof db.tournaments === 'object') {
       db.players ??= {};
       db.beys ??= {};
+      db.boxes ??= {};
       return db;
     }
   } catch {
     /* 讀不到就當作空的 */
   }
-  return { tournaments: {}, players: {}, beys: {} };
+  return { tournaments: {}, players: {}, beys: {}, boxes: {} };
 }
 
 export function saveLocal(db) {

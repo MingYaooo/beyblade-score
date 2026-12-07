@@ -1,10 +1,80 @@
 rules_version = '2';
 
-// 每個 Google 帳號只能讀寫自己的資料：users/{自己的 uid}/...
+// 陀螺賽事計分：社團制權限
+//  - 社團只有一個（clubs/main），建立的人是管理者；其他人用邀請碼加入成為成員
+//  - 比賽：成員都能看，只有管理者能改
+//  - 玩家：成員都能看；管理者能改全部，成員只能改「自己的」（ownerUid = 自己），或認領還沒人認領的
+//  - 陀螺盒：公開的成員都能看；不公開的只有本人和管理者看得到
+//  - 圖鑑照片 / 自訂陀螺：成員都能看、都能新增修改
+//  - users/{uid}：記錄自己屬於哪個社團；以及舊版個人資料（搬移用）
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /users/{userId}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+    function signedIn() {
+      return request.auth != null;
+    }
+    function memberPath(c) {
+      return /databases/$(database)/documents/clubs/$(c)/members/$(request.auth.uid);
+    }
+    function isMember(c) {
+      return signedIn() && exists(memberPath(c));
+    }
+    function isAdmin(c) {
+      return isMember(c) && get(memberPath(c)).data.role == 'admin';
+    }
+    function club(c) {
+      return get(/databases/$(database)/documents/clubs/$(c)).data;
+    }
+    // 文件沒有擁有者（還沒有人認領）
+    function unowned() {
+      return !('ownerUid' in resource.data) || resource.data.ownerUid == null;
+    }
+
+    match /users/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+    match /users/{uid}/{document=**} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    match /clubs/{c} {
+      allow read: if isMember(c);
+      allow create: if signedIn() && c == 'main' && request.resource.data.ownerUid == request.auth.uid;
+      allow update: if isAdmin(c) && request.resource.data.ownerUid == resource.data.ownerUid;
+
+      match /members/{uid} {
+        allow read: if isMember(c);
+        allow create: if signedIn() && request.auth.uid == uid && (
+          (request.resource.data.role == 'admin' && club(c).ownerUid == request.auth.uid) ||
+          (request.resource.data.role == 'member' && request.resource.data.inviteCode == club(c).inviteCode)
+        );
+        // 管理者可以改任何人；成員只能改自己，而且不能改自己的角色
+        allow update: if isAdmin(c) || (request.auth.uid == uid && request.resource.data.role == resource.data.role);
+        allow delete: if isAdmin(c) || request.auth.uid == uid;
+      }
+
+      match /tournaments/{id} {
+        allow read: if isMember(c);
+        allow write: if isAdmin(c);
+      }
+
+      match /beys/{id} {
+        allow read, write: if isMember(c);
+      }
+
+      match /players/{id} {
+        allow read: if isMember(c);
+        allow create: if isAdmin(c) || (isMember(c) && request.resource.data.ownerUid == request.auth.uid);
+        allow update: if isAdmin(c) || (isMember(c) && (resource.data.ownerUid == request.auth.uid || unowned()) && request.resource.data.ownerUid == request.auth.uid);
+        allow delete: if isAdmin(c);
+      }
+
+      match /boxes/{id} {
+        // resource == null：還沒建立的陀螺盒（例如成員第一次打開自己的陀螺盒）
+        allow read: if isAdmin(c) || (isMember(c) && (resource == null || resource.data.public == true || resource.data.ownerUid == request.auth.uid));
+        allow create: if isAdmin(c) || (isMember(c) && request.resource.data.ownerUid == request.auth.uid);
+        allow update: if isAdmin(c) || (isMember(c) && (resource.data.ownerUid == request.auth.uid || unowned()) && request.resource.data.ownerUid == request.auth.uid);
+        allow delete: if isAdmin(c);
+      }
     }
   }
 }
