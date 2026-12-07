@@ -137,6 +137,26 @@ export function listenClub(clubId, { isAdmin, myPlayerId }) {
   sub(col('members'), (snap) => cb.onData('members', snap.docs.map((d) => ({ ...d.data(), uid: d.id })), isRemote(snap), snap.metadata));
   sub(F.doc(db, 'clubs', clubId), (snap) => cb.onData('club', plain(snap), !snap.metadata.hasPendingWrites, snap.metadata));
 
+  // 牌組：管理者看得到全部；成員看得到已公開的和自己的
+  if (isAdmin) {
+    sub(col('decks'), (snap) => cb.onData('decks', parseDocs(snap), isRemote(snap), snap.metadata));
+  } else {
+    let open = [];
+    let own = [];
+    const emitDecks = (snap) => {
+      const map = new Map([...open, ...own].map((d) => [d.id, d]));
+      cb.onData('decks', [...map.values()], isRemote(snap), snap.metadata);
+    };
+    sub(F.query(col('decks'), F.where('revealed', '==', true)), (snap) => {
+      open = parseDocs(snap);
+      emitDecks(snap);
+    });
+    sub(F.query(col('decks'), F.where('ownerUid', '==', uid)), (snap) => {
+      own = parseDocs(snap);
+      emitDecks(snap);
+    });
+  }
+
   if (isAdmin) {
     sub(col('boxes'), (snap) => cb.onData('boxes', parseDocs(snap), isRemote(snap), snap.metadata));
   } else {
@@ -176,6 +196,7 @@ export function stopListening() {
 function metaOf(kind, obj) {
   if (kind === 'players') return { ownerUid: obj.ownerUid || null };
   if (kind === 'boxes') return { ownerUid: obj.ownerUid || null, public: !!obj.public };
+  if (kind === 'decks') return { ownerUid: obj.ownerUid || null, tournamentId: obj.tournamentId, revealed: !!obj.revealed };
   return {};
 }
 const docOf = (kind, obj) => ({ data: JSON.stringify(obj), updatedAt: obj.updatedAt || Date.now(), ...metaOf(kind, obj) });

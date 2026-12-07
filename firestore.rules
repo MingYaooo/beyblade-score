@@ -68,6 +68,15 @@ service cloud.firestore {
         allow delete: if isAdmin(c);
       }
 
+      // 牌組：公開前只有本人和管理者看得到；公開後所有成員都看得到，本人也不能再改
+      match /decks/{id} {
+        allow read: if isAdmin(c) || (isMember(c) && (resource == null || resource.data.revealed == true || resource.data.ownerUid == request.auth.uid));
+        allow create: if isAdmin(c) || (isMember(c) && request.resource.data.ownerUid == request.auth.uid && request.resource.data.revealed == false);
+        allow update: if isAdmin(c) || (isMember(c) && resource.data.ownerUid == request.auth.uid && resource.data.revealed == false
+                                         && request.resource.data.ownerUid == request.auth.uid && request.resource.data.revealed == false);
+        allow delete: if isAdmin(c) || (isMember(c) && resource.data.ownerUid == request.auth.uid && resource.data.revealed == false);
+      }
+
       match /boxes/{id} {
         // resource == null：還沒建立的陀螺盒（例如成員第一次打開自己的陀螺盒）
         allow read: if isAdmin(c) || (isMember(c) && (resource == null || resource.data.public == true || resource.data.ownerUid == request.auth.uid));

@@ -10,9 +10,10 @@ import * as Local from './storage.js';
 import { firebaseConfig } from './firebase-config.js';
 import { linkToRoster, mergeData } from './core/roster.js';
 import { uid as newId } from './core/util.js';
+import { deckId } from './core/deck.js';
 
 export const CLUB_ID = 'main';
-const KINDS = ['tournaments', 'players', 'beys', 'boxes'];
+const KINDS = ['tournaments', 'players', 'beys', 'boxes', 'decks'];
 const CLOUD_KINDS = [...KINDS, 'members', 'club'];
 
 const emptyLoaded = () => Object.fromEntries(CLOUD_KINDS.map((k) => [k, false]));
@@ -31,6 +32,7 @@ const state = {
   players: new Map(),
   beys: new Map(), // 陀螺：自訂陀螺、內建陀螺的照片
   boxes: new Map(), // 陀螺盒：{ id: 玩家 id, beys: [{ ref, photo? }], public, ownerUid }
+  decks: new Map(), // 牌組：{ id: 比賽id_玩家pid, tournamentId, pid, beys: [{ ref, photo? }], ownerUid, revealed }
   members: new Map(),
   loaded: emptyLoaded(),
   fromCache: false,
@@ -119,6 +121,7 @@ function loadLocalState() {
   state.players = new Map(Object.entries(db.players));
   state.beys = new Map(Object.entries(db.beys || {}));
   state.boxes = new Map(Object.entries(db.boxes || {}));
+  state.decks = new Map(Object.entries(db.decks || {}));
   state.members = new Map();
 }
 
@@ -440,6 +443,8 @@ export const listBeys = () => [...state.beys.values()];
 export const getBey = (id) => state.beys.get(id) || null;
 export const getBox = (playerId) => state.boxes.get(playerId) || null;
 export const listMembers = () => [...state.members.values()].sort((a, b) => (a.role === b.role ? (a.joinedAt || 0) - (b.joinedAt || 0) : a.role === 'admin' ? -1 : 1));
+export const getDeck = (tournamentId, pid) => state.decks.get(deckId(tournamentId, pid)) || null;
+export const decksOf = (tournamentId) => [...state.decks.values()].filter((d) => d.tournamentId === tournamentId);
 export const memberOfPlayer = (playerId) => [...state.members.values()].find((m) => m.playerId === playerId) || null;
 
 // ---------- 寫入 ----------
@@ -480,6 +485,49 @@ export function saveTournament(t) {
 export function deleteTournament(id) {
   state.tournaments.delete(id);
   unpersist('tournaments', id);
+  for (const d of decksOf(id)) {
+    state.decks.delete(d.id);
+    unpersist('decks', d.id);
+  }
+}
+
+/** 這位比賽玩家（pid）的牌組由誰擁有：連到名冊且名冊玩家有連結帳號時，就是那個帳號 */
+function deckOwner(t, pid) {
+  const tp = t.players.find((x) => x.id === pid);
+  const rp = tp?.rosterId ? state.players.get(tp.rosterId) : null;
+  return rp?.ownerUid || null;
+}
+/** 可以設定這位玩家的牌組：管理者；或本人且尚未公開 */
+export function canEditDeck(t, pid) {
+  const d = getDeck(t.id, pid);
+  if (isAdmin()) return true;
+  return !!myUid() && deckOwner(t, pid) === myUid() && !d?.revealed;
+}
+/** 儲存牌組：beys = [{ ref, photo? }]（最多 3 顆，依出場順序） */
+export function saveDeck(t, pid, beys) {
+  const cur = getDeck(t.id, pid);
+  const d = { id: deckId(t.id, pid), tournamentId: t.id, pid, beys: beys.slice(0, 3), ownerUid: deckOwner(t, pid), revealed: !!cur?.revealed, updatedAt: Date.now() };
+  state.decks.set(d.id, d);
+  persist('decks', d);
+  return d;
+}
+export function clearDeck(t, pid) {
+  const id = deckId(t.id, pid);
+  state.decks.delete(id);
+  unpersist('decks', id);
+}
+/** 公開牌組（管理者）：pids 不給就是這場比賽全部 */
+export function revealDecks(t, pids = null) {
+  if (!isAdmin()) return 0;
+  let n = 0;
+  for (const d of decksOf(t.id)) {
+    if (d.revealed || (pids && !pids.includes(d.pid))) continue;
+    const nd = { ...d, revealed: true, updatedAt: Date.now() };
+    state.decks.set(nd.id, nd);
+    persist('decks', nd);
+    n++;
+  }
+  return n;
 }
 export function savePlayer(p) {
   const name = String(p.name || '').trim();
@@ -525,7 +573,7 @@ export function deleteBey(id) {
 
 /** 清除資料：kinds 例如 ['tournaments'] 或 ['tournaments', 'players'] */
 export async function clearAll(kinds) {
-  const all = kinds.includes('players') ? [...kinds, 'boxes'] : kinds;
+  const all = [...kinds, ...(kinds.includes('players') ? ['boxes'] : []), ...(kinds.includes('tournaments') ? ['decks'] : [])];
   const items = all.flatMap((kind) => [...state[kind].keys()].map((id) => ({ kind, id })));
   if (state.mode === 'cloud') await cloud.removeMany(items);
   for (const kind of all) state[kind] = new Map();
@@ -545,6 +593,7 @@ export function exportAll() {
     exportedAt: new Date().toISOString(),
     players: listPlayers(),
     boxes: [...state.boxes.values()],
+    decks: [...state.decks.values()],
     beys: listBeys(),
     tournaments: listTournaments(),
   };
