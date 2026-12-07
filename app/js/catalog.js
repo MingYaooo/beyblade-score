@@ -80,6 +80,16 @@ export function searchCatalog(q, { series = 'all', list = listCatalog() } = {}) 
   });
 }
 
+/**
+ * 內建陀螺的圖片：直接顯示來源網站上的縮圖（經站長同意；不複製到本站）
+ * 回傳 [主要網址, 備用網址]；自訂陀螺沒有
+ */
+export function remoteImages(e) {
+  if (!e || e.custom || !builtinById.has(e.id)) return [];
+  const id = encodeURIComponent(e.id);
+  return [`${SOURCE_URL}images/thumb/w192/site/Blade/${id}.webp`, `${SOURCE_URL}images/thumb/w192/app/Big/${id}.webp`];
+}
+
 /** 在來源網站查看這顆陀螺 */
 export function sourceLink(e) {
   const q = e.code || e.name;

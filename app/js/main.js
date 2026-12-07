@@ -184,14 +184,33 @@ function avatarPicker(name, src, dataAttr, fallbackText, size = 'av-md') {
 }
 
 // ---------- 陀螺圖片 ----------
-/** 陀螺圓形圖：有照片顯示照片，沒有就用類型顏色的圖示 */
+/**
+ * 陀螺圓形圖，優先順序：自己拍的照片 → 圖鑑網站的圖片 → 類型顏色圖示
+ * （圖鑑網站的圖片載入失敗時，例如離線，會自動換成類型顏色圖示）
+ */
 function beyImg(entry, cls = '', photoOverride = null) {
   const photo = photoOverride || entry?.photo;
   if (photo) return `<span class="bey-img ${cls}"><img src="${esc(photo)}" alt=""></span>`;
   const type = entry?.type || '';
   const label = C.TYPES[type]?.short || '?';
+  const [src, fallback] = C.remoteImages(entry);
+  if (src) {
+    return `<span class="bey-img bey-remote type-${type || 'none'} ${cls}" data-label="${label}"><img src="${esc(src)}" data-fallback="${esc(fallback)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="beyImgError(this)"></span>`;
+  }
   return `<span class="bey-img bey-noimg type-${type || 'none'} ${cls}"><span>${label}</span></span>`;
 }
+window.beyImgError = (img) => {
+  const fb = img.dataset.fallback;
+  if (fb) {
+    img.dataset.fallback = '';
+    img.src = fb;
+    return;
+  }
+  const box = img.parentElement;
+  box.classList.remove('bey-remote');
+  box.classList.add('bey-noimg');
+  box.innerHTML = `<span>${box.dataset.label || '?'}</span>`;
+};
 function typeTag(entry) {
   if (!entry?.type) return '';
   return `<span class="type-tag type-${entry.type}">${C.TYPES[entry.type].name}</span>${entry.spin === 'left' ? '<span class="type-tag spin-left">左旋</span>' : ''}`;
@@ -737,7 +756,7 @@ function beyDialog(entry, { isNew = false } = {}) {
                <div class="muted small center">${esc([entry.ja, entry.en].filter(Boolean).join('・'))}</div>`
         }
         <div class="modal-profile">${beyPhotoPicker(view, photo)}</div>
-        <p class="muted small center">點圖片可以拍照或上傳照片，大家選到這顆陀螺都會顯示。</p>
+        <p class="muted small center">${custom ? '點圖片可以拍照或上傳照片。' : '目前顯示圖鑑網站的圖片。也可以點圖片換成自己拍的照片。'}</p>
         ${
           custom
             ? `<input type="text" maxlength="30" value="${esc(name)}" placeholder="名稱，例如 UX-99 新陀螺" data-mname>
@@ -836,7 +855,7 @@ function renderBeys() {
         <span class="muted small bey-count" data-beycount></span></div>
       <div class="bey-grid" data-beylist></div>
       <button class="btn block add-custom" data-action="addCustom">＋ 新增清單裡沒有的陀螺</button>
-      <p class="muted small center src-note">陀螺名稱資料來源：<a class="link" href="${C.SOURCE_URL}" target="_blank" rel="noopener">${C.SOURCE_NAME}</a>（經站長同意使用，僅供個人非商業用途）${info.updatedAt ? `・資料日期 ${info.updatedAt}` : ''}<br>照片為使用者自行拍攝。</p>
+      <p class="muted small center src-note">陀螺名稱資料來源：<a class="link" href="${C.SOURCE_URL}" target="_blank" rel="noopener">${C.SOURCE_NAME}</a>（經站長同意使用，僅供個人非商業用途）${info.updatedAt ? `・資料日期 ${info.updatedAt}` : ''}<br>陀螺圖片直接顯示自該網站（經站長同意），版權屬原權利人；自己拍的照片會優先顯示。</p>
     </main>`,
     {
       '@input': (el) => {
