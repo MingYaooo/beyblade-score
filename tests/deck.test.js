@@ -1,34 +1,25 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { currentSlot, slotsOfBattles, beyRecord, deckId } from '../app/js/core/deck.js';
+import { beyRecord, deckId } from '../app/js/core/deck.js';
 
-test('牌組照順序輪流：1→2→3→1，平手不算輪到下一顆', () => {
-  assert.equal(currentSlot([]), 0);
+test('每顆陀螺的勝負：依每局記錄的陀螺，平手不算', () => {
   const b = [
-    { side: 1, type: 'spin' }, // 第 1 顆
-    { side: 0 }, // 平手 → 重打仍用第 2 顆
-    { side: 2, type: 'over' }, // 第 2 顆
-    { side: 1, type: 'burst' }, // 第 3 顆
-    { side: 2, type: 'spin' }, // 又回到第 1 顆
+    { side: 1, type: 'xtreme', b1: 'A1', b2: 'B1' },
+    { side: 0, b1: 'A2', b2: 'B2' },
+    { side: 2, type: 'spin', b1: 'A2', b2: 'B2' },
+    { side: 1, type: 'over', b1: 'A1', b2: 'B3' },
   ];
-  assert.deepEqual(
-    slotsOfBattles(b).map((x) => x.slot),
-    [0, 1, 1, 2, 0],
-  );
-  assert.equal(currentSlot(b), 1);
-  assert.equal(currentSlot(b.slice(0, 2)), 1); // 平手之後還是第 2 顆
-});
-
-test('每顆陀螺的勝負', () => {
-  const d1 = [{ ref: 'A1' }, { ref: 'A2' }, { ref: 'A3' }];
-  const d2 = [{ ref: 'B1' }, { ref: 'B2' }, { ref: 'B3' }];
-  const b = [{ side: 1, type: 'xtreme' }, { side: 0 }, { side: 2, type: 'spin' }, { side: 1, type: 'over' }];
-  const r = beyRecord(b, d1, d2);
-  assert.deepEqual(r.get('A1'), { wins: 1, losses: 0 });
-  assert.deepEqual(r.get('B1'), { wins: 0, losses: 1 });
+  const r = beyRecord(b);
+  assert.deepEqual(r.get('A1'), { wins: 2, losses: 0 });
   assert.deepEqual(r.get('A2'), { wins: 0, losses: 1 });
   assert.deepEqual(r.get('B2'), { wins: 1, losses: 0 });
-  assert.deepEqual(r.get('A3'), { wins: 1, losses: 0 });
+  assert.deepEqual(r.get('B1'), { wins: 0, losses: 1 });
+  assert.deepEqual(r.get('B3'), { wins: 0, losses: 1 });
+});
+
+test('沒記錄陀螺的局不影響', () => {
+  const r = beyRecord([{ side: 1, type: 'spin' }]);
+  assert.equal(r.size, 0);
   assert.equal(deckId('t1', 'p2'), 't1_p2');
 });

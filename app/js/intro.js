@@ -1,5 +1,5 @@
 // 出場介紹動畫（大螢幕用）
-// 流程：選手 1 介紹 → 白光 → 陀螺 1、2、3（王牌）逐顆亮相 → 選手 1 牌組總覽
+// 流程：選手 1 介紹 → 白光 → 陀螺 1、2、3 逐顆亮相 → 選手 1 牌組總覽
 //      → 選手 2 介紹 → … → 對戰畫面（VS）
 // 操作：自動播放；點畫面 / 空白鍵 / → 下一步；← 上一步；P 暫停；M 靜音；Esc 結束
 //
@@ -56,7 +56,7 @@ function sfxWhoosh() {
   src.start(t);
   src.stop(t + 0.6);
 }
-/** 鏘：白光 / 王牌 */
+/** 鏘：白光 / 最後一顆 */
 function sfxChing(big = false) {
   const a = audio();
   if (!a) return;
@@ -99,10 +99,9 @@ function slotsHtml(deck, filled) {
   return [0, 1, 2]
     .map((i) => {
       const b = deck[i];
-      const ace = i === 2;
-      if (!b || i >= filled) return `<div class="in-slot empty"><b>SLOT #${i + 1}</b><span>${ace ? 'ACE' : 'STANDBY'}</span></div>`;
-      return `<div class="in-slot ${ace ? 'ace' : ''}" style="animation-delay:${i * 0.12}s">
-        <div class="in-slot-tag">${ace ? '★ ACE BLADE' : `0${i + 1} BLADE`}</div>
+      if (!b || i >= filled) return `<div class="in-slot empty"><b>SLOT #${i + 1}</b><span>STANDBY</span></div>`;
+      return `<div class="in-slot" style="animation-delay:${i * 0.12}s">
+        <div class="in-slot-tag">BLADE 0${i + 1}</div>
         <div class="in-slot-img">${b.imgHtml}</div>
         <div class="in-slot-name">${esc(b.name)}</div>
         <div class="in-slot-code">${esc(b.code || '')}</div>
@@ -135,13 +134,13 @@ function render(step, players) {
     }
     case 'bey': {
       const b = p.deck[step.slot];
-      const ace = step.slot === 2;
-      return `<div class="in-scene in-bey ${ace ? 'ace' : ''}">
+      const last = step.slot === p.deck.length - 1;
+      return `<div class="in-scene in-bey ${last ? 'last' : ''}">
         <div class="in-stars"></div>
         <div class="in-owner">${p.avatarHtml}<span>${esc(p.name)}</span></div>
         <div class="in-band"></div>
         <div class="in-bey-center">
-          <div class="in-bey-tag">◆ NO.0${step.slot + 1} // ${ace ? 'FINAL ACE BLADE' : 'BATTLE BLADE'}</div>
+          <div class="in-bey-tag">◆ NO.0${step.slot + 1} // BATTLE BLADE</div>
           <div class="in-bey-ring"><div class="in-bey-img">${b.imgHtml}</div></div>
           <div class="in-bey-name">${esc(b.name)}</div>
           <div class="in-bey-meta">${b.code ? `<span>${esc(b.code)}</span>` : ''}${b.type ? `<span class="t-${b.type}">${TYPE_NAME[b.type] || ''}</span>` : ''}</div>
@@ -153,7 +152,7 @@ function render(step, players) {
       const side = (q, cls) => `<div class="in-vs-side ${cls}">
         <div class="in-avatar">${q.avatarHtml}</div>
         <div class="in-vs-name">${esc(q.name)}</div>
-        <div class="in-vs-deck">${q.deck.map((b, i) => `<div class="in-vs-bey ${i === 2 ? 'ace' : ''}">${b.imgHtml}</div>`).join('')}</div>
+        <div class="in-vs-deck">${q.deck.map((b) => `<div class="in-vs-bey">${b.imgHtml}</div>`).join('')}</div>
       </div>`;
       return `<div class="in-scene in-versus">
         <div class="in-rays"></div>
@@ -204,7 +203,7 @@ export function playIntro({ players, onClose }) {
   const sfxFor = (step, prev) => {
     if (step.kind === 'bey') {
       sfxWhoosh();
-      if (step.slot === 2) setTimeout(() => sfxChing(true), 250);
+      if (step.slot === players[step.player].deck.length - 1) setTimeout(() => sfxChing(true), 250);
     } else if (step.kind === 'profile' || step.kind === 'versus') sfxBoom();
     if (prev && prev.kind !== step.kind && (step.kind === 'bey' || step.kind === 'profile' || step.kind === 'versus')) sfxChing();
   };

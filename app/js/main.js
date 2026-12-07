@@ -5,7 +5,7 @@ import { computeCareers, emptyCareer } from './core/career.js';
 import { uid } from './core/util.js';
 import * as C from './catalog.js';
 import { playIntro } from './intro.js';
-import { currentSlot, slotsOfBattles } from './core/deck.js';
+
 
 const app = document.getElementById('app');
 const BYE = T.BYE;
@@ -1197,8 +1197,8 @@ function deckSlotsHtml(deck, { size = 'bey-sm', now = -1 } = {}) {
   return `<div class="deck-slots">${[0, 1, 2]
     .map((i) => {
       const b = deck?.[i];
-      const cls = `deck-slot ${i === 2 ? 'ace' : ''} ${b ? '' : 'empty'} ${i === now ? 'now' : ''}`;
-      return `<span class="${cls}" title="${b ? esc(b.entry?.name || '') : ''}">${b ? beyImg(b.entry, size, b.photo) : `<span class="bey-img ${size}"></span>`}<span class="slot-no">${i === 2 ? 'ACE' : i + 1}</span></span>`;
+      const cls = `deck-slot ${b ? '' : 'empty'} ${i === now ? 'now' : ''}`;
+      return `<span class="${cls}" title="${b ? esc(b.entry?.name || '') : ''}">${b ? beyImg(b.entry, size, b.photo) : `<span class="bey-img ${size}"></span>`}<span class="slot-no">${i + 1}</span></span>`;
     })
     .join('')}</div>`;
 }
@@ -1214,7 +1214,7 @@ function deckOptions(t, pid) {
   return box?.beys?.length ? box.beys : null;
 }
 
-/** 選牌組視窗：依點選順序排 3 顆（第 3 顆是王牌）；回傳 [{ ref, photo? }] 或 null */
+/** 選牌組視窗：選 3 顆（不代表出場順序）；回傳 [{ ref, photo? }] 或 null */
 function deckPicker(title, options, current = []) {
   return new Promise((resolve) => {
     let chosen = current.map((b) => ({ ...b }));
@@ -1226,7 +1226,7 @@ function deckPicker(title, options, current = []) {
         .map((i) => {
           const b = chosen[i];
           const e = b && C.getBeyEntry(b.ref);
-          return `<div class="deck-pick-slot ${b ? 'filled' : ''} ${i === 2 ? 'ace' : ''}"><b>${i === 2 ? '★ ACE' : `第 ${i + 1} 顆`}</b>${b ? beyImg(e, 'bey-md', b.photo) : '<span class="bey-img bey-md bey-add">?</span>'}<span>${b ? esc(e?.name || '已刪除') : '尚未選擇'}</span></div>`;
+          return `<div class="deck-pick-slot ${b ? 'filled' : ''}"><b>第 ${i + 1} 顆</b>${b ? beyImg(e, 'bey-md', b.photo) : '<span class="bey-img bey-md bey-add">?</span>'}<span>${b ? esc(e?.name || '已刪除') : '尚未選擇'}</span></div>`;
         })
         .join('');
     const list = () => {
@@ -1238,7 +1238,7 @@ function deckPicker(title, options, current = []) {
           const idx = chosen.findIndex((x) => x.ref === b.ref);
           return `<button type="button" class="pick-row ${idx >= 0 ? 'on' : ''}" data-maction="pick" data-ref="${esc(b.ref)}">
             ${beyImg(e, 'bey-sm', b.photo)}<span class="pick-row-main"><b>${esc(e?.name || '已刪除')}</b><span class="muted small">${esc(e?.code || '')} ${e?.type ? C.TYPES[e.type].name : ''}</span></span>
-            <span class="pick-check">${idx >= 0 ? (idx === 2 ? '★' : idx + 1) : '＋'}</span></button>`;
+            <span class="pick-check">${idx >= 0 ? '✓' : '＋'}</span></button>`;
         })
         .join('');
     };
@@ -1248,7 +1248,7 @@ function deckPicker(title, options, current = []) {
     };
     showModal(
       `<h3 class="modal-title">${esc(title)}</h3>
-      <p class="muted small modal-note">依出場順序點選 3 顆，第 3 顆是王牌（ACE）。再點一次可以取消。</p>
+      <p class="muted small modal-note">選 3 顆帶上場的陀螺，每局要用哪一顆在比賽時再決定。再點一次可以取消。</p>
       <div class="deck-pick-slots" data-dslots>${slots()}</div>
       ${fromCatalog ? '<input type="search" placeholder="搜尋型號或名稱" data-dq>' : ''}
       <div class="pick-results" data-dlist>${list()}</div>
@@ -1325,7 +1325,7 @@ function deckPanel(t, st) {
     .join('');
   const hidden = decks.filter((d) => !d.revealed && d.beys?.length).length;
   return `<section class="deck-panel">
-    <div class="dp-head"><b>🌀 出賽牌組</b><span class="muted small">每人 3 顆，依序出場，第 3 顆是王牌（ACE）</span></div>
+    <div class="dp-head"><b>🌀 出賽牌組</b><span class="muted small">每人帶 3 顆，每局用哪一顆在記分時點選</span></div>
     <ul class="dp-list">${rows}</ul>
     <div class="dp-foot muted small">
       <span>對手看不到「未公開」的牌組；開始記分或播出場介紹時自動公開。${S.isAdmin() ? '到右上角 📺 大螢幕，在對戰卡片按「▶ 出場介紹」播動畫。' : ''}</span>
@@ -1351,7 +1351,7 @@ function renderDecks(t) {
   mount(
     `${topbar('牌組', { back: `/t/${t.id}`, sub: t.name })}
     <main class="page">
-      ${hint('每人 3 顆陀螺，依順序輪流出場，第 3 顆是王牌（ACE）。<b>公開前對手看不到</b>；在大螢幕播「出場介紹」或開始記分時，那兩位的牌組會自動公開。')}
+      ${hint('每人帶 3 顆陀螺，每局用哪一顆在記分時點選。<b>公開前對手看不到</b>；在大螢幕播「出場介紹」或開始記分時，那兩位的牌組會自動公開。')}
       <ul class="deck-list">${rows}</ul>
       ${S.isAdmin() && hidden ? `<div class="stack"><button class="btn block" data-action="revealAll">公開全部牌組（${hidden}）</button></div>` : ''}
     </main>`,
@@ -2144,6 +2144,44 @@ function renderTournament(t, tab) {
 
 // ---------- 記分頁 ----------
 const matchMode = {};
+/** 每場比賽這局選的陀螺：{ s1, s2, n }（n = 選的時候已經打了幾局） */
+const roundSel = {};
+/**
+ * 這一輪已經用過的陀螺（同一輪 3 顆不重複；3 顆都打完還沒分勝負才開始新的一輪）
+ * 回傳 { used1: Set, used2: Set, drawPair: { b1, b2 } | null }
+ */
+function roundUsage(battles, deck1, deck2) {
+  const decided = battles.filter((b) => b.side !== 0);
+  const size1 = deck1?.length || 3;
+  const size2 = deck2?.length || 3;
+  const used = (key, size) => {
+    const start = Math.floor(decided.length / size) * size;
+    return new Set(decided.slice(start).map((b) => b[key]).filter(Boolean));
+  };
+  const last = battles[battles.length - 1];
+  // 平手：同一組陀螺重打
+  const drawPair = last && last.side === 0 ? { b1: last.b1, b2: last.b2 } : null;
+  return { used1: used('b1', size1), used2: used('b2', size2), drawPair };
+}
+/** 這局雙方用牌組的第幾顆：剛點選過就用點選的；平手重打用同一組；否則選這一輪還沒用過的第一顆 */
+function roundSelOf(tid, mid, battles, deck1, deck2) {
+  const key = `${tid}/${mid}`;
+  const { used1, used2, drawPair } = roundUsage(battles, deck1, deck2);
+  const cur = roundSel[key];
+  if (cur && cur.n === battles.length) return cur;
+  const pick = (deck, used, drawRef) => {
+    if (!deck) return 0;
+    if (drawRef) {
+      const i = deck.findIndex((x) => x.ref === drawRef);
+      if (i >= 0) return i;
+    }
+    const i = deck.findIndex((x) => !used.has(x.ref));
+    return i >= 0 ? i : 0;
+  };
+  const sel = { s1: pick(deck1, used1, drawPair?.b1), s2: pick(deck2, used2, drawPair?.b2), n: battles.length };
+  roundSel[key] = sel;
+  return sel;
+}
 
 function renderMatch(t, mid) {
   const st = T.getState(t);
@@ -2183,15 +2221,25 @@ function renderMatch(t, mid) {
     } else {
       const col = (side) =>
         `<div class="fin-col">${FINISH_ORDER.map((k) => `<button class="fin-btn fin-${k}" data-action="finish" data-side="${side}" data-type="${k}"><b>${FINISHES[k].name}</b><span>${FINISHES[k].zh} +${FINISHES[k].points}</span></button>`).join('')}</div>`;
-      const slot = currentSlot(battles);
-      const b1 = deck1?.[slot];
-      const b2 = deck2?.[slot];
+      const sel = roundSelOf(t.id, mid, battles, deck1, deck2);
+      const usage = roundUsage(battles, deck1, deck2);
+      const pickSide = (side, deck, idx, name) => {
+        const used = side === 1 ? usage.used1 : usage.used2;
+        if (!deck) return `<div class="rp-side"><div class="rp-name">${esc(name)}</div><div class="muted small">（未選牌組）</div></div>`;
+        return `<div class="rp-side"><div class="rp-name">${esc(name)}</div>
+          <div class="rp-beys">${deck
+            .map((b, i) => {
+              const done = used.has(b.ref) && i !== idx;
+              return `<button type="button" class="rp-bey ${i === idx ? 'on' : ''} ${done ? 'used' : ''}" ${done ? 'disabled title="這一輪已經用過"' : `data-action="pickBey" data-side="${side}" data-i="${i}" title="${esc(b.entry?.name || '')}"`}>${beyImg(b.entry, 'bey-md', b.photo)}</button>`;
+            })
+            .join('')}</div>
+          <div class="rp-sel">${esc(deck[idx]?.entry?.name || '')}</div></div>`;
+      };
       const roundBeys =
         deck1 || deck2
-          ? `<div class="round-beys">
-          <div class="rb">${b1 ? beyImg(b1.entry, 'bey-md', b1.photo) : ''}<span>${b1 ? esc(b1.entry?.name || '') : '（未選牌組）'}</span></div>
-          <div class="rb-mid">第 ${battles.filter((x) => x.side !== 0).length + 1} 局<br>${slot === 2 ? '★ ACE' : `第 ${slot + 1} 顆`}</div>
-          <div class="rb r">${b2 ? beyImg(b2.entry, 'bey-md', b2.photo) : ''}<span>${b2 ? esc(b2.entry?.name || '') : '（未選牌組）'}</span></div>
+          ? `<div class="round-pick">
+          <div class="rp-head">第 ${battles.filter((x) => x.side !== 0).length + 1} 局：點選雙方這局上場的陀螺${usage.drawPair ? '（平手重打，預設同一組）' : ''}<br><span class="tiny">同一輪 3 顆不重複，用過的會變暗；3 顆都打完會開始新的一輪</span></div>
+          <div class="rp-sides">${pickSide(1, deck1, sel.s1, n1)}<div class="rp-vs">VS</div>${pickSide(2, deck2, sel.s2, n2)}</div>
         </div>`
           : '';
       body = `${roundBeys}<p class="muted small center">每局結束後，點<b>獲勝方</b>的終結方式</p>
@@ -2199,21 +2247,22 @@ function renderMatch(t, mid) {
         <div class="row2"><button class="btn" data-action="draw">平手・重打</button><button class="btn" data-action="undo" ${battles.length ? '' : 'disabled'}>↶ 復原</button></div>`;
     }
     if (battles.length) {
-      const slotsList = slotsOfBattles(battles);
       const logBeys = (i) => {
-        const sl = slotsList[i].slot;
-        const x1 = battles[i].b1 ? { ref: battles[i].b1 } : deck1?.[sl];
-        const x2 = battles[i].b2 ? { ref: battles[i].b2 } : deck2?.[sl];
+        const find = (deck, ref) => (ref ? deck?.find((x) => x.ref === ref) || { ref } : null);
+        const x1 = find(deck1, battles[i].b1);
+        const x2 = find(deck2, battles[i].b2);
         if (!x1 && !x2) return '';
         const img = (x) => (x ? beyImg(x.entry || C.getBeyEntry(x.ref), 'bey-sm', x.photo) : '');
         return `<span class="log-beys">${img(x1)}${img(x2)}</span>`;
       };
       body += `<h3 class="section-title">對戰紀錄</h3><ol class="log">${battles
-        .map((b, i) =>
-          b.side === 0
-            ? `<li><span class="muted">第 ${i + 1} 局</span><span>平手（重打）</span>${logBeys(i)}</li>`
-            : `<li><span class="muted">第 ${i + 1} 局</span><span>${esc(b.side === 1 ? n1 : n2)}</span>${logBeys(i)}<span class="fin fin-${b.type}">${FINISHES[b.type].name} +${FINISHES[b.type].points}</span></li>`,
-        )
+        .map((b, i) => {
+          // 平手不算一局：平手那筆顯示成「第 N 局 平手」，重打後才是真正的第 N 局
+          const no = battles.slice(0, i).filter((x) => x.side !== 0).length + 1;
+          return b.side === 0
+            ? `<li><span class="muted">第 ${no} 局</span><span>平手（重打）</span>${logBeys(i)}</li>`
+            : `<li><span class="muted">第 ${no} 局</span><span>${esc(b.side === 1 ? n1 : n2)}</span>${logBeys(i)}<span class="fin fin-${b.type}">${FINISHES[b.type].name} +${FINISHES[b.type].points}</span></li>`;
+        })
         .reverse()
         .join('')}</ol>`;
     }
@@ -2259,12 +2308,17 @@ function renderMatch(t, mid) {
         matchMode[`${t.id}/${mid}`] = el.dataset.value;
         route();
       },
+      pickBey: (el) => {
+        const cur = roundSelOf(t.id, mid, battles, deck1, deck2);
+        roundSel[`${t.id}/${mid}`] = { ...cur, [`s${el.dataset.side}`]: Number(el.dataset.i), n: battles.length };
+        route();
+      },
       finish: (el) => {
         vibrate();
-        const sl = currentSlot(battles);
+        const sel = roundSelOf(t.id, mid, battles, deck1, deck2);
         const nb = { side: Number(el.dataset.side), type: el.dataset.type };
-        if (deck1?.[sl]) nb.b1 = deck1[sl].ref;
-        if (deck2?.[sl]) nb.b2 = deck2[sl].ref;
+        if (deck1?.[sel.s1]) nb.b1 = deck1[sel.s1].ref;
+        if (deck2?.[sel.s2]) nb.b2 = deck2[sel.s2].ref;
         const next = [...battles, nb];
         if (!battles.length) S.revealDecks(t, [m.p1, m.p2]);
         const w = battleWinner(next, target);
@@ -2276,10 +2330,10 @@ function renderMatch(t, mid) {
       },
       draw: () => {
         vibrate();
-        const sl = currentSlot(battles);
+        const sel = roundSelOf(t.id, mid, battles, deck1, deck2);
         const nb = { side: 0 };
-        if (deck1?.[sl]) nb.b1 = deck1[sl].ref;
-        if (deck2?.[sl]) nb.b2 = deck2[sl].ref;
+        if (deck1?.[sel.s1]) nb.b1 = deck1[sel.s1].ref;
+        if (deck2?.[sel.s2]) nb.b2 = deck2[sel.s2].ref;
         if (!battles.length) S.revealDecks(t, [m.p1, m.p2]);
         T.setLive(t, mid, [...battles, nb]);
         save();
@@ -2355,12 +2409,13 @@ function liveMatchCard(t, m, hot) {
   const [s1, s2] = r ? [r.score1, r.score2] : m.live ? scoreFromBattles(m.live.battles) : [0, 0];
   // 大螢幕大家都看得到：只顯示已公開的牌組
   const battles = r?.battles?.length ? r.battles : m.live?.battles || [];
-  const nowSlot = r ? -1 : currentSlot(battles);
+  const lastB = battles[battles.length - 1];
   const deckRow = (id) => {
     if (!S.getDeck(t.id, id)?.revealed) return '';
     const deck = deckOf(t, id);
     if (!deck) return '';
-    return `<div class="lv-deck">${[0, 1, 2].map((i) => (deck[i] ? `<span class="${i === nowSlot ? 'now' : ''}">${beyImg(deck[i].entry, '', deck[i].photo)}</span>` : '')).join('')}</div>`;
+    const usedRef = lastB ? (id === m.p1 ? lastB.b1 : lastB.b2) : null;
+    return `<div class="lv-deck">${deck.map((b) => `<span class="${!r && b.ref === usedRef ? 'now' : ''}">${beyImg(b.entry, '', b.photo)}</span>`).join('')}</div>`;
   };
   const side = (id, sc, win) => `<div class="lv-side ${win ? 'win' : ''}">${playerAvatar(t, id, 'av-live')}<div class="lv-name">${esc(nameOf(t, id))}</div><div class="lv-score">${sc}</div>${deckRow(id)}</div>`;
   const status = r ? `<span class="tag tag-done">${esc(nameOf(t, r.winner))} 獲勝</span>` : m.live ? '<span class="tag tag-live">● 進行中</span>' : '<span class="tag">等待開始</span>';

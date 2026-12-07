@@ -725,6 +725,20 @@ body.intro-open { overflow: hidden; }
 .lv-deck .now .bey-img { opacity: 1; box-shadow: 0 0 0 3px var(--accent), 0 0 14px rgba(255, 122, 26, 0.8); }
 .lv-intro { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #1b0d00; border: 0; border-radius: 99px; padding: 6px 14px; font-weight: 800; cursor: pointer; }
 
+/* 記分頁：這局上場的陀螺 */
+.round-pick { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px; margin-bottom: 12px; }
+.rp-head { text-align: center; font-size: 0.85rem; color: var(--muted); margin-bottom: 8px; }
+.rp-sides { display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; align-items: center; }
+.rp-side { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
+.rp-name { font-weight: 700; font-size: 0.9rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-beys { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
+.rp-bey { padding: 2px; border-radius: 50%; border: 0; background: none; cursor: pointer; opacity: 0.45; transition: 0.15s; }
+.rp-bey .bey-img { --s: 44px; }
+.rp-bey.on { opacity: 1; box-shadow: 0 0 0 3px var(--accent), 0 0 12px rgba(255, 122, 26, 0.6); }
+.rp-bey.used { opacity: 0.18; filter: grayscale(1); cursor: not-allowed; }
+.rp-sel { font-size: 0.78rem; font-weight: 700; color: var(--accent2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-vs { color: var(--muted); font-weight: 800; font-size: 0.8rem; }
+
 /* 比賽頁：出賽牌組 */
 .deck-panel { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; margin-bottom: 14px; }
 .dp-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
