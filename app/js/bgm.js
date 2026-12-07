@@ -359,7 +359,27 @@ export function stopPreview() {
 }
 
 // ---------- 自訂曲：截取一段並壓縮 ----------
-export const CLIP_SECONDS = 20;
+export const CLIP_SECONDS = 20; // 最長可以存幾秒
+export const MIN_CLIP_SECONDS = 5;
+export const INTRO_SECONDS_PER_PLAYER = 14; // 每位選手出場介紹大約幾秒
+
+/** 波形：把音樂分成 n 段，每段的最大音量（0～1），畫波形圖用 */
+export function waveform(buffer, n = 300) {
+  const data = buffer.getChannelData(0);
+  const size = Math.floor(data.length / n) || 1;
+  const out = new Array(n).fill(0);
+  for (let i = 0; i < n; i++) {
+    let max = 0;
+    const end = Math.min(data.length, (i + 1) * size);
+    for (let j = i * size; j < end; j += 16) {
+      const v = Math.abs(data[j]);
+      if (v > max) max = v;
+    }
+    out[i] = max;
+  }
+  const peak = Math.max(...out) || 1;
+  return out.map((v) => v / peak);
+}
 
 /** 讀取音樂檔，回傳 AudioBuffer（用來選起點、試聽） */
 export async function decodeFile(file) {
@@ -416,10 +436,10 @@ function loadLame() {
   return lameLoading;
 }
 
-/** 截取 [start, start+20 秒]，轉成單聲道、頭尾淡入淡出，壓成 mp3（約 96kbps）→ data URL */
-export async function makeClip(buffer, start) {
+/** 截取 [start, start+length 秒]（最多 20 秒），轉成單聲道、頭尾淡入淡出，壓成 mp3（約 96kbps）→ data URL */
+export async function makeClip(buffer, start, length = CLIP_SECONDS) {
   const rate = 44100;
-  const dur = Math.min(CLIP_SECONDS, Math.max(1, buffer.duration - start));
+  const dur = Math.min(CLIP_SECONDS, length, Math.max(1, buffer.duration - start));
   const off = new OfflineAudioContext(1, Math.ceil(dur * rate), rate);
   const src = off.createBufferSource();
   src.buffer = buffer;

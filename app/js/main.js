@@ -1258,11 +1258,11 @@ function bgmSection(p) {
         <label class="btn">⬆ 上傳自己的音樂<input type="file" accept="audio/*" hidden data-bgmfile></label>
         <button type="button" class="btn" data-action="bgmStop">■ 停止試聽</button>
       </div>
-      <p class="muted tiny">上傳後可以選從哪裡開始播，系統會截取 ${BGM.CLIP_SECONDS} 秒存起來。沒選的話會播預設曲。</p>
+      <p class="muted tiny">⏱ 自訂音樂<b>最多 ${BGM.CLIP_SECONDS} 秒</b>：上傳後可以在波形上自己選要播哪一段、要幾秒。每位選手出場約 ${BGM.INTRO_SECONDS_PER_PLAYER} 秒。沒選的話會播預設曲。</p>
     </section>`;
 }
 
-/** 上傳音樂後：選起點、試聽、截取；回傳 { url, name, start, seconds } 或 null */
+/** 上傳音樂後：看波形選段落（起點＋長度，最多 20 秒）、試聽、截取；回傳 { url, name, start, seconds } 或 null */
 async function bgmTrimDialog(file) {
   showModal(`<h3 class="modal-title">讀取音樂中…</h3><div class="spinner" style="margin:10px auto"></div>`, { cancel: () => {} });
   let buffer;
@@ -1273,35 +1273,76 @@ async function bgmTrimDialog(file) {
     toast(err.message, 5000);
     return null;
   }
-  const max = Math.max(0, buffer.duration - BGM.CLIP_SECONDS);
+  const total = buffer.duration;
+  const maxLen = Math.min(BGM.CLIP_SECONDS, Math.floor(total));
   const name = file.name.replace(/\.[^.]+$/, '').slice(0, 40);
+  const peaks = BGM.waveform(buffer, 300);
   return new Promise((resolve) => {
-    let start = Math.min(30, max); // 很多歌 30 秒左右進副歌
+    let len = maxLen;
+    let start = Math.min(30, Math.max(0, total - len)); // 很多歌 30 秒左右進副歌
+    const clampStart = () => (start = Math.max(0, Math.min(start, total - len)));
     const finish = (v) => {
       BGM.stopBuffer();
       closeModal();
       resolve(v);
     };
+    const draw = () => {
+      const cv = modalRoot.querySelector('[data-wave]');
+      if (!cv) return;
+      const w = (cv.width = cv.clientWidth * devicePixelRatio);
+      const h = (cv.height = 72 * devicePixelRatio);
+      const g = cv.getContext('2d');
+      g.clearRect(0, 0, w, h);
+      const x0 = (start / total) * w;
+      const x1 = ((start + len) / total) * w;
+      g.fillStyle = 'rgba(255,122,26,0.18)';
+      g.fillRect(x0, 0, x1 - x0, h);
+      const bw = w / peaks.length;
+      peaks.forEach((v, i) => {
+        const x = i * bw;
+        const bh = Math.max(2, v * (h - 8));
+        g.fillStyle = x >= x0 && x <= x1 ? '#ffb020' : 'rgba(160,175,210,0.45)';
+        g.fillRect(x, (h - bh) / 2, Math.max(1, bw - 1), bh);
+      });
+      g.fillStyle = '#ff7a1a';
+      g.fillRect(x0, 0, 2 * devicePixelRatio, h);
+      g.fillRect(x1 - 2 * devicePixelRatio, 0, 2 * devicePixelRatio, h);
+    };
+    const label = () => {
+      modalRoot.querySelector('[data-bgmlabel]').innerHTML = `從 <b>${fmtSec(start)}</b> 到 <b>${fmtSec(start + len)}</b>，共 <b>${len}</b> 秒`;
+      modalRoot.querySelector('[data-lenlabel]').textContent = `${len} 秒`;
+      const tip = modalRoot.querySelector('[data-lentip]');
+      tip.textContent = len < BGM.INTRO_SECONDS_PER_PLAYER ? `每位選手出場約 ${BGM.INTRO_SECONDS_PER_PLAYER} 秒，比這短的話音樂會重複播放。` : '';
+      draw();
+    };
+    const setFromX = (clientX) => {
+      const cv = modalRoot.querySelector('[data-wave]');
+      const r = cv.getBoundingClientRect();
+      // 點的位置當作段落中間
+      start = ((clientX - r.left) / r.width) * total - len / 2;
+      clampStart();
+      label();
+    };
     showModal(
-      `<h3 class="modal-title">選擇播放段落</h3>
-      <div class="muted small">${esc(name)}・全長 ${fmtSec(buffer.duration)}</div>
-      <div class="bgm-trim">
-        <input type="range" min="0" max="${max.toFixed(1)}" step="0.5" value="${start}" data-bgmstart ${max ? '' : 'disabled'}>
-        <div class="bgm-trim-label">從 <b data-bgmlabel>${fmtSec(start)}</b> 開始，播 ${Math.min(BGM.CLIP_SECONDS, Math.round(buffer.duration))} 秒</div>
-      </div>
+      `<h3 class="modal-title">選擇要播放的段落</h3>
+      <div class="muted small">${esc(name)}・全長 ${fmtSec(total)}・<b>最多 ${BGM.CLIP_SECONDS} 秒</b></div>
+      <p class="muted small modal-note">在波形上<b>點或拖動</b>選位置，橘色就是要播的段落。波形高的地方通常是副歌、比較熱鬧。</p>
+      <canvas class="bgm-wave" data-wave></canvas>
+      <div class="bgm-trim-label" data-bgmlabel></div>
+      <div class="bgm-len"><span>長度</span><input type="range" min="${Math.min(BGM.MIN_CLIP_SECONDS, maxLen)}" max="${maxLen}" step="1" value="${len}" data-bgmlen><b data-lenlabel></b></div>
+      <div class="muted tiny center" data-lentip></div>
       <div class="row2"><button class="btn" data-maction="play">▶ 試聽這段</button><button class="btn" data-maction="stop">■ 停止</button></div>
       <p class="error small" data-merr hidden></p>
-      <div class="modal-btns"><button class="btn" data-maction="cancel">取消</button><button class="btn primary" data-maction="ok">儲存</button></div>`,
+      <div class="modal-btns"><button class="btn" data-maction="cancel">取消</button><button class="btn primary" data-maction="ok">儲存這 ${len} 秒</button></div>`,
       {
         '@input': (el) => {
-          if (!el.matches('[data-bgmstart]')) return;
-          start = Number(el.value);
-          modalRoot.querySelector('[data-bgmlabel]').textContent = fmtSec(start);
+          if (!el.matches('[data-bgmlen]')) return;
+          len = Number(el.value);
+          clampStart();
+          label();
+          modalRoot.querySelector('[data-maction="ok"]').textContent = `儲存這 ${len} 秒`;
         },
-        '@change': (el) => {
-          if (el.matches('[data-bgmstart]')) BGM.previewBuffer(buffer, start);
-        },
-        play: () => BGM.previewBuffer(buffer, start),
+        play: () => BGM.previewBuffer(buffer, start, len),
         stop: () => BGM.stopBuffer(),
         cancel: () => finish(null),
         ok: async (el) => {
@@ -1309,7 +1350,7 @@ async function bgmTrimDialog(file) {
           el.disabled = true;
           el.textContent = '處理中…';
           try {
-            const clip = await BGM.makeClip(buffer, start);
+            const clip = await BGM.makeClip(buffer, start, len);
             if (clip.url.length > 900_000) throw new Error('音樂檔太大，請選短一點的段落');
             finish({ url: clip.url, name, start, seconds: clip.seconds });
           } catch (err) {
@@ -1317,11 +1358,25 @@ async function bgmTrimDialog(file) {
             e.textContent = err.message;
             e.hidden = false;
             el.disabled = false;
-            el.textContent = '儲存';
+            el.textContent = `儲存這 ${len} 秒`;
           }
         },
       },
     );
+    // 波形：點擊或拖動選位置（滑鼠、手指都可以）
+    const cv = modalRoot.querySelector('[data-wave]');
+    let dragging = false;
+    cv.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      cv.setPointerCapture(e.pointerId);
+      setFromX(e.clientX);
+    });
+    cv.addEventListener('pointermove', (e) => dragging && setFromX(e.clientX));
+    cv.addEventListener('pointerup', () => {
+      dragging = false;
+      BGM.previewBuffer(buffer, start, len);
+    });
+    label();
   });
 }
 
@@ -1540,7 +1595,13 @@ async function startIntro(t, m) {
   const [b1, b2] = await Promise.all([bgmSourceOf(rps[0], 'hot'), bgmSourceOf(rps[1], 'edm')]);
   players[0].bgm = b1;
   players[1].bgm = b2;
-  playIntro({ players, onClose: () => route() });
+  playIntro({
+    players,
+    onClose: () => {
+      if (S.isAdmin() && document.body.classList.contains('is-live')) liveScoring = m.id;
+      route();
+    },
+  });
 }
 
 // ---------- 建立比賽 ----------
@@ -2581,8 +2642,69 @@ function liveMatchCard(t, m, hot) {
   return `<div class="lv-card ${hot ? 'hot' : ''} ${r ? 'done' : ''}">
     <div class="lv-top"><span>${esc(T.matchLabel(m))}</span><span class="muted">先到 ${m.target} 分</span></div>
     <div class="lv-vs">${side(m.p1, s1, r && r.winner === m.p1)}<div class="lv-mid">VS</div>${side(m.p2, s2, r && r.winner === m.p2)}</div>
-    <div class="lv-foot">${status}${lastEvent(t, m)}${S.isAdmin() && m.status === 'ready' ? `<button class="lv-intro" data-action="intro" data-mid="${m.id}">▶ 出場介紹</button>` : ''}</div>
+    <div class="lv-foot">${status}${lastEvent(t, m)}${
+      S.isAdmin() && m.status === 'ready'
+        ? `<span class="lv-actions"><button class="lv-intro ghost" data-action="lvToggle" data-mid="${m.id}">${liveScoring === m.id ? '收起記分' : '✎ 記分'}</button><button class="lv-intro" data-action="intro" data-mid="${m.id}">▶ 出場介紹</button></span>`
+        : ''
+    }</div>
+    ${S.isAdmin() && m.status === 'ready' && liveScoring === m.id ? liveScorePanel(t, m, battles) : ''}
   </div>`;
+}
+
+/** 大螢幕上的記分面板（管理者）：每邊選這局的陀螺＋四種終結方式；中間平手、復原 */
+let liveScoring = null;
+function liveScorePanel(t, m, battles) {
+  const deck1 = deckOf(t, m.p1);
+  const deck2 = deckOf(t, m.p2);
+  const sel = roundSelOf(t.id, m.id, battles, deck1, deck2);
+  const usage = roundUsage(battles, deck1, deck2);
+  const sideHtml = (side, deck, idx, used) => `<div class="lsp-side">
+      ${
+        deck
+          ? `<div class="lsp-beys">${deck
+              .map((b, i) => {
+                const done = used.has(b.ref) && i !== idx;
+                return `<button type="button" class="rp-bey ${i === idx ? 'on' : ''} ${done ? 'used' : ''}" ${done ? 'disabled' : `data-action="lvPick" data-mid="${m.id}" data-side="${side}" data-i="${i}"`} title="${esc(b.entry?.name || '')}">${beyImg(b.entry, 'bey-md', b.photo)}</button>`;
+              })
+              .join('')}</div>`
+          : ''
+      }
+      <div class="lsp-fins">${FINISH_ORDER.map((k) => `<button class="fin-btn fin-${k}" data-action="lvFinish" data-mid="${m.id}" data-side="${side}" data-type="${k}"><b>${FINISHES[k].name}</b><span>+${FINISHES[k].points}</span></button>`).join('')}</div>
+    </div>`;
+  return `<div class="lv-score-panel">
+    ${sideHtml(1, deck1, sel.s1, usage.used1)}
+    <div class="lsp-mid">
+      <div class="muted small">第 ${battles.filter((x) => x.side !== 0).length + 1} 局<br>點<b>獲勝方</b>的終結方式</div>
+      <button class="btn" data-action="lvDraw" data-mid="${m.id}">平手・重打</button>
+      <button class="btn" data-action="lvUndo" data-mid="${m.id}" ${battles.length ? '' : 'disabled'}>↶ 復原</button>
+    </div>
+    ${sideHtml(2, deck2, sel.s2, usage.used2)}
+  </div>`;
+}
+
+/** 大螢幕記一局：side 0 = 平手 */
+function liveRecord(t, mid, side, type) {
+  const st = T.getState(t);
+  const m = st.matches.find((x) => x.id === mid);
+  if (!m || m.status !== 'ready') return;
+  vibrate();
+  const battles = m.live?.battles || [];
+  const deck1 = deckOf(t, m.p1);
+  const deck2 = deckOf(t, m.p2);
+  const sel = roundSelOf(t.id, mid, battles, deck1, deck2);
+  const nb = side ? { side, type } : { side: 0 };
+  if (deck1?.[sel.s1]) nb.b1 = deck1[sel.s1].ref;
+  if (deck2?.[sel.s2]) nb.b2 = deck2[sel.s2].ref;
+  if (!battles.length) S.revealDecks(t, [m.p1, m.p2]);
+  const next = [...battles, nb];
+  if (side && battleWinner(next, m.target)) {
+    const [a, b] = scoreFromBattles(next);
+    T.recordResult(t, mid, { score1: a, score2: b, mode: 'battle', battles: next });
+    liveScoring = null;
+  } else T.setLive(t, mid, next);
+  S.saveTournament(t);
+  careerCache = null;
+  route();
 }
 
 let introPlayed = '';
@@ -2650,6 +2772,28 @@ function renderLive(t, params = new URLSearchParams()) {
       intro: (el) => {
         const m = st.matches.find((x) => x.id === el.dataset.mid);
         if (m) startIntro(t, m);
+      },
+      lvToggle: (el) => {
+        liveScoring = liveScoring === el.dataset.mid ? null : el.dataset.mid;
+        route();
+      },
+      lvPick: (el) => {
+        const m = st.matches.find((x) => x.id === el.dataset.mid);
+        const battles = m.live?.battles || [];
+        const cur = roundSelOf(t.id, m.id, battles, deckOf(t, m.p1), deckOf(t, m.p2));
+        roundSel[`${t.id}/${m.id}`] = { ...cur, [`s${el.dataset.side}`]: Number(el.dataset.i), n: battles.length };
+        route();
+      },
+      lvFinish: (el) => liveRecord(t, el.dataset.mid, Number(el.dataset.side), el.dataset.type),
+      lvDraw: (el) => liveRecord(t, el.dataset.mid, 0),
+      lvUndo: (el) => {
+        const m = st.matches.find((x) => x.id === el.dataset.mid);
+        const battles = m.live?.battles || [];
+        if (!battles.length) return;
+        T.setLive(t, m.id, battles.slice(0, -1));
+        S.saveTournament(t);
+        careerCache = null;
+        route();
       },
     },
   );
