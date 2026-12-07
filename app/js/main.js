@@ -855,7 +855,6 @@ function renderBeys() {
         <span class="muted small bey-count" data-beycount></span></div>
       <div class="bey-grid" data-beylist></div>
       <button class="btn block add-custom" data-action="addCustom">＋ 新增清單裡沒有的陀螺</button>
-      <p class="muted small center src-note">陀螺名稱資料來源：<a class="link" href="${C.SOURCE_URL}" target="_blank" rel="noopener">${C.SOURCE_NAME}</a>（經站長同意使用，僅供個人非商業用途）${info.updatedAt ? `・資料日期 ${info.updatedAt}` : ''}<br>陀螺圖片直接顯示自該網站（經站長同意），版權屬原權利人；自己拍的照片會優先顯示。</p>
     </main>`,
     {
       '@input': (el) => {
@@ -2025,6 +2024,7 @@ function renderSettings() {
           <button class="btn block danger" data-action="clearAll">刪除所有比賽和玩家名冊</button>
         </div>
       </section>
+      <p class="muted tiny center">陀螺資料來源：<a class="link" href="${C.SOURCE_URL}" target="_blank" rel="noopener">${C.SOURCE_NAME}</a>（經站長同意）</p>
     </main>`,
     {
       signin: () => S.signIn(),
