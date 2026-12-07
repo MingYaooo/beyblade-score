@@ -3,6 +3,7 @@ import * as S from './store.js';
 import { FINISHES, FINISH_ORDER, scoreFromBattles, battleWinner } from './core/scoring.js';
 import { computeCareers, emptyCareer } from './core/career.js';
 import { uid } from './core/util.js';
+import * as C from './catalog.js';
 
 const app = document.getElementById('app');
 const BYE = T.BYE;
@@ -48,6 +49,7 @@ modalRoot.addEventListener('click', (e) => {
   }
 });
 modalRoot.addEventListener('change', (e) => modalHandlers['@change']?.(e.target, e));
+modalRoot.addEventListener('input', (e) => modalHandlers['@input']?.(e.target, e));
 modalRoot.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.matches('input[type="text"]')) {
     e.preventDefault();
@@ -179,6 +181,20 @@ function avatarPicker(name, src, dataAttr, fallbackText, size = 'av-md') {
     </label>
     ${src ? `<button type="button" class="av-del" aria-label="移除照片" data-action="removeAvatar" ${dataAttr}>×</button>` : ''}
   </span>`;
+}
+
+// ---------- 陀螺圖片 ----------
+/** 陀螺圓形圖：有照片顯示照片，沒有就用類型顏色的圖示 */
+function beyImg(entry, cls = '', photoOverride = null) {
+  const photo = photoOverride || entry?.photo;
+  if (photo) return `<span class="bey-img ${cls}"><img src="${esc(photo)}" alt=""></span>`;
+  const type = entry?.type || '';
+  const label = C.TYPES[type]?.short || '?';
+  return `<span class="bey-img bey-noimg type-${type || 'none'} ${cls}"><span>${label}</span></span>`;
+}
+function typeTag(entry) {
+  if (!entry?.type) return '';
+  return `<span class="type-tag type-${entry.type}">${C.TYPES[entry.type].name}</span>${entry.spin === 'left' ? '<span class="type-tag spin-left">左旋</span>' : ''}`;
 }
 
 // ---------- 生涯戰績（快取） ----------
@@ -345,6 +361,7 @@ function route() {
 
     if (parts[0] === 'new') return renderCreate(new URLSearchParams(query || ''));
     if (parts[0] === 'players') return parts[1] ? renderPlayer(parts[1]) : renderRoster();
+    if (parts[0] === 'beys') return renderBeys();
     if (parts[0] === 'settings') return renderSettings();
     if (parts[0] === 't' && parts[1]) {
       const t = S.getTournament(parts[1]);
@@ -429,9 +446,10 @@ function renderHome() {
     `${topbar('陀螺賽事計分')}
     <main class="page">
       <a class="btn primary block big" href="#/new?fresh">＋ 建立新比賽</a>
-      <div class="row2 home-nav">
+      <div class="home-nav">
         <a class="btn" href="#/players">👥 玩家名冊</a>
-        <a class="btn" href="#/settings">☁ 同步與備份</a>
+        <a class="btn" href="#/beys">🌀 陀螺圖鑑</a>
+        <a class="btn" href="#/settings">☁ 同步備份</a>
       </div>
       <h2 class="section-title">我的比賽</h2>
       ${cards || '<div class="empty">還沒有比賽，按上面的按鈕建立第一場吧！</div>'}
@@ -593,6 +611,16 @@ function renderPlayer(id) {
           <button class="btn small" data-action="rename">儲存名字</button>
         </div>
       </section>
+      <h2 class="section-title">我的陀螺 <span class="muted small">（${(p.beys || []).length} 顆）</span></h2>
+      <section class="card"><div class="my-beys">
+        ${(p.beys || [])
+          .map((own, i) => {
+            const e = C.getBeyEntry(own.ref);
+            return `<button type="button" class="bey-chip" data-action="ownBey" data-i="${i}">${beyImg(e, 'bey-md', own.photo)}<span class="bey-chip-name">${esc(e ? e.name : '已刪除')}</span>${e?.code ? `<span class="muted tiny">${esc(e.code)}</span>` : ''}</button>`;
+          })
+          .join('')}
+        <button type="button" class="bey-chip add" data-action="addBey"><span class="bey-img bey-md bey-add">＋</span><span class="bey-chip-name">新增陀螺</span></button>
+      </div></section>
       <h2 class="section-title">生涯戰績</h2>
       <div class="stat-grid">
         ${stat('參加比賽', c.entered)}
@@ -638,8 +666,301 @@ function renderPlayer(id) {
       delete: async () => {
         if (await deletePlayerFlow(p)) go('/players');
       },
+      addBey: async () => {
+        const cur = (p.beys || []).map((b) => b.ref);
+        const next = await beyPicker(`${p.name} 的陀螺`, cur);
+        if (!next) return;
+        const old = new Map((p.beys || []).map((b) => [b.ref, b]));
+        S.savePlayer({ ...p, beys: next.map((ref) => old.get(ref) || { ref }) });
+        route();
+      },
+      ownBey: async (el) => {
+        const i = Number(el.dataset.i);
+        const own = p.beys[i];
+        const res = await ownedBeyDialog(C.getBeyEntry(own.ref), own);
+        if (!res) return;
+        const beys = [...p.beys];
+        if (res.action === 'remove') beys.splice(i, 1);
+        else {
+          const nb = { ref: own.ref };
+          if (res.photo) nb.photo = res.photo;
+          beys[i] = nb;
+        }
+        S.savePlayer({ ...p, beys });
+        route();
+      },
     },
   );
+}
+
+// ---------- 陀螺圖鑑 ----------
+const beyFilter = { q: '', series: 'all' };
+const SERIES_TABS = [
+  ['all', '全部'],
+  ['BX', 'BX'],
+  ['UX', 'UX'],
+  ['CX', 'CX'],
+  ['other', '其他'],
+  ['custom', '自訂'],
+];
+
+function beyPhotoPicker(entry, photo, removable = !!photo) {
+  return `<span class="av-pick">
+    <label class="av-label" aria-label="拍照或上傳陀螺照片">
+      ${beyImg(entry, 'bey-xl', photo)}
+      <span class="av-cam" aria-hidden="true">📷</span>
+      <input type="file" accept="image/*" hidden data-mavatar>
+    </label>
+    ${removable ? '<button type="button" class="av-del" aria-label="移除照片" data-maction="removeAvatar">×</button>' : ''}
+  </span>`;
+}
+
+/** 圖鑑陀螺的視窗：內建陀螺可以加照片；自訂陀螺可以改名、選類型、刪除 */
+function beyDialog(entry, { isNew = false } = {}) {
+  return new Promise((resolve) => {
+    const custom = isNew || entry.custom;
+    let photo = entry?.photo || null;
+    let type = entry?.type || '';
+    const curName = () => modalRoot.querySelector('[data-mname]')?.value ?? entry?.name ?? '';
+    const finish = (v) => {
+      closeModal();
+      resolve(v);
+    };
+    const render = (name) => {
+      const view = { ...(entry || {}), type };
+      showModal(
+        `<h3 class="modal-title">${isNew ? '新增陀螺' : esc(entry.name)}</h3>
+        ${
+          custom
+            ? '<p class="muted small modal-note">清單裡沒有的陀螺（例如新品），可以自己新增。</p>'
+            : `<div class="bey-meta"><b>${esc(entry.code)}</b>${typeTag(entry)}</div>
+               <div class="muted small center">${esc([entry.ja, entry.en].filter(Boolean).join('・'))}</div>`
+        }
+        <div class="modal-profile">${beyPhotoPicker(view, photo)}</div>
+        <p class="muted small center">點圖片可以拍照或上傳照片，大家選到這顆陀螺都會顯示。</p>
+        ${
+          custom
+            ? `<input type="text" maxlength="30" value="${esc(name)}" placeholder="名稱，例如 UX-99 新陀螺" data-mname>
+               <div class="chips type-chips">${Object.entries(C.TYPES)
+                 .map(([k, v]) => `<button type="button" class="chip-btn ${type === k ? 'on' : ''}" data-maction="setType" data-type="${k}">${v.name}</button>`)
+                 .join('')}</div>`
+            : ''
+        }
+        <p class="error small" data-merr hidden></p>
+        <div class="modal-btns"><button class="btn" data-maction="cancel">取消</button><button class="btn primary" data-maction="ok">儲存</button></div>
+        ${!custom ? `<a class="link-btn center" href="${esc(C.sourceLink(entry))}" target="_blank" rel="noopener">在「${C.SOURCE_NAME}」查看 ↗</a>` : ''}
+        ${custom && !isNew ? '<button class="btn block danger modal-del" data-maction="del">刪除這顆陀螺</button>' : ''}`,
+        handlers,
+      );
+    };
+    const handlers = {
+      '@change': async (el) => {
+        if (!el.matches('[data-mavatar]') || !el.files?.[0]) return;
+        const name = curName();
+        try {
+          photo = await imageToAvatar(el.files[0], 240);
+        } catch (err) {
+          toast(err.message);
+        }
+        render(name);
+      },
+      removeAvatar: () => {
+        const name = curName();
+        photo = null;
+        render(name);
+      },
+      setType: (el) => {
+        const name = curName();
+        type = type === el.dataset.type ? '' : el.dataset.type;
+        render(name);
+      },
+      ok: () => {
+        if (custom) {
+          const name = curName().trim();
+          if (!name) {
+            const e = modalRoot.querySelector('[data-merr]');
+            e.textContent = '請輸入名稱';
+            e.hidden = false;
+            return;
+          }
+          const b = { id: isNew ? `c-${uid()}` : entry.id, name, custom: true };
+          if (type) b.type = type;
+          if (photo) b.photo = photo;
+          S.saveBey(b);
+          finish(b.id);
+        } else {
+          if (photo) S.saveBey({ id: entry.id, photo });
+          else if (S.getBey(entry.id)) S.deleteBey(entry.id);
+          finish(entry.id);
+        }
+      },
+      cancel: () => finish(null),
+      del: async () => {
+        closeModal();
+        if (await askConfirm(`確定要刪除「${entry.name}」？已經選了這顆陀螺的玩家會顯示「已刪除」。`, { ok: '刪除', danger: true })) {
+          S.deleteBey(entry.id);
+          resolve('deleted');
+        } else resolve(null);
+      },
+    };
+    render(entry?.name || '');
+  });
+}
+
+function beyCards(list) {
+  if (!list.length) return '<div class="empty small">找不到符合的陀螺</div>';
+  return list
+    .map(
+      (e) => `<button type="button" class="bey-card" data-action="beyOpen" data-id="${e.id}">
+      ${beyImg(e, 'bey-lg')}<span class="bey-code">${esc(e.code || (e.custom ? '自訂' : ''))}</span><span class="bey-name">${esc(e.name)}</span>
+    </button>`,
+    )
+    .join('');
+}
+
+function renderBeys() {
+  const info = C.builtinInfo();
+  const refreshList = () => {
+    const el = app.querySelector('[data-beylist]');
+    if (!el) return;
+    const list = C.searchCatalog(beyFilter.q, { series: beyFilter.series });
+    el.innerHTML = beyCards(list);
+    const cnt = app.querySelector('[data-beycount]');
+    if (cnt) cnt.textContent = `${list.length} 顆`;
+  };
+  mount(
+    `${topbar('陀螺圖鑑', { back: '/', sub: `內建 ${info.count} 顆，可自己加照片` })}
+    <main class="page">
+      <input type="search" class="bey-search" placeholder="搜尋型號或名稱，例如 UX-15、蒼龍、Dran" value="${esc(beyFilter.q)}" data-beyq>
+      <div class="chips series-chips">${SERIES_TABS.map(([k, l]) => `<button type="button" class="chip-btn ${beyFilter.series === k ? 'on' : ''}" data-action="series" data-v="${k}">${l}</button>`).join('')}
+        <span class="muted small bey-count" data-beycount></span></div>
+      <div class="bey-grid" data-beylist></div>
+      <button class="btn block add-custom" data-action="addCustom">＋ 新增清單裡沒有的陀螺</button>
+      <p class="muted small center src-note">陀螺名稱資料來源：<a class="link" href="${C.SOURCE_URL}" target="_blank" rel="noopener">${C.SOURCE_NAME}</a>（經站長同意使用，僅供個人非商業用途）${info.updatedAt ? `・資料日期 ${info.updatedAt}` : ''}<br>照片為使用者自行拍攝。</p>
+    </main>`,
+    {
+      '@input': (el) => {
+        if (!el.matches('[data-beyq]')) return;
+        beyFilter.q = el.value;
+        refreshList();
+      },
+      series: (el) => {
+        beyFilter.series = el.dataset.v;
+        app.querySelectorAll('.series-chips .chip-btn').forEach((b) => b.classList.toggle('on', b.dataset.v === beyFilter.series));
+        refreshList();
+      },
+      beyOpen: async (el) => {
+        const e = C.getBeyEntry(el.dataset.id);
+        if (e && (await beyDialog(e))) refreshList();
+      },
+      addCustom: async () => {
+        if (await beyDialog(null, { isNew: true })) {
+          beyFilter.series = 'custom';
+          renderBeys();
+        }
+      },
+    },
+  );
+  refreshList();
+}
+
+/** 挑選陀螺的視窗（玩家的「我的陀螺」用）；selected：已選的 id 陣列，回傳新的陣列或 null */
+function beyPicker(title, selected) {
+  return new Promise((resolve) => {
+    const chosen = new Set(selected);
+    let q = '';
+    const results = () => {
+      const list = C.searchCatalog(q).slice(0, 60);
+      if (!list.length) return '<div class="empty small">找不到，可以到「陀螺圖鑑」新增</div>';
+      return list
+        .map(
+          (e) => `<button type="button" class="pick-row ${chosen.has(e.id) ? 'on' : ''}" data-maction="pick" data-id="${e.id}">
+          ${beyImg(e, 'bey-sm')}<span class="pick-row-main"><b>${esc(e.name)}</b><span class="muted small">${esc(e.code)} ${e.type ? C.TYPES[e.type].name : ''}</span></span>
+          <span class="pick-check">${chosen.has(e.id) ? '✓' : '＋'}</span></button>`,
+        )
+        .join('');
+    };
+    const refresh = () => {
+      const el = modalRoot.querySelector('[data-pickres]');
+      if (el) el.innerHTML = results();
+      const c = modalRoot.querySelector('[data-pickcount]');
+      if (c) c.textContent = `已選 ${chosen.size} 顆`;
+    };
+    showModal(
+      `<h3 class="modal-title">${esc(title)}</h3>
+      <input type="search" placeholder="搜尋型號或名稱，例如 UX-15、蒼龍" data-pickq>
+      <div class="pick-results" data-pickres>${results()}</div>
+      <div class="modal-btns"><span class="muted small pick-count" data-pickcount>已選 ${chosen.size} 顆</span><button class="btn primary" data-maction="ok">完成</button></div>`,
+      {
+        '@input': (el) => {
+          if (!el.matches('[data-pickq]')) return;
+          q = el.value;
+          refresh();
+        },
+        pick: (el) => {
+          const id = el.dataset.id;
+          if (chosen.has(id)) chosen.delete(id);
+          else chosen.add(id);
+          refresh();
+        },
+        ok: () => {
+          closeModal();
+          // 保留原本順序，新選的接在後面
+          resolve([...selected.filter((id) => chosen.has(id)), ...[...chosen].filter((id) => !selected.includes(id))]);
+        },
+        cancel: () => {
+          closeModal();
+          resolve(null);
+        },
+      },
+    );
+  });
+}
+
+/** 玩家擁有的某顆陀螺：可換成自己拍的照片、或移除 */
+function ownedBeyDialog(entry, own) {
+  return new Promise((resolve) => {
+    let photo = own.photo || null;
+    const name = entry ? entry.name : '（已刪除的陀螺）';
+    const render = () =>
+      showModal(
+        `<h3 class="modal-title">${esc(name)}</h3>
+        ${entry ? `<div class="bey-meta"><b>${esc(entry.code)}</b>${typeTag(entry)}</div>` : ''}
+        <div class="modal-profile">${beyPhotoPicker(entry || {}, photo || entry?.photo || null, !!photo)}</div>
+        <p class="muted small center">${photo ? '目前使用<b>自己的照片</b>（只有這位玩家的這顆會顯示）。' : '目前使用圖鑑照片。點圖片可以換成這位玩家自己的照片，例如特殊塗裝。'}</p>
+        <div class="modal-btns"><button class="btn" data-maction="cancel">取消</button><button class="btn primary" data-maction="ok">儲存</button></div>
+        <button class="btn block danger modal-del" data-maction="del">從我的陀螺移除</button>`,
+        handlers,
+      );
+    const handlers = {
+      '@change': async (el) => {
+        if (!el.matches('[data-mavatar]') || !el.files?.[0]) return;
+        try {
+          photo = await imageToAvatar(el.files[0], 240);
+        } catch (err) {
+          toast(err.message);
+        }
+        render();
+      },
+      removeAvatar: () => {
+        photo = null;
+        render();
+      },
+      ok: () => {
+        closeModal();
+        resolve({ action: 'save', photo });
+      },
+      cancel: () => {
+        closeModal();
+        resolve(null);
+      },
+      del: () => {
+        closeModal();
+        resolve({ action: 'remove' });
+      },
+    };
+    render();
+  });
 }
 
 // ---------- 建立比賽 ----------
@@ -1777,6 +2098,9 @@ window.addEventListener('hashchange', () => {
 // ---------- 啟動 ----------
 renderLoading('載入中…');
 S.init();
+C.loadBuiltin().then(() => {
+  if (S.status().ready) route();
+});
 
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});

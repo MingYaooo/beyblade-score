@@ -51,22 +51,18 @@ function parseDocs(snap) {
 /** 這次變動是不是來自其他裝置（自己剛寫入的不算） */
 const isRemote = (snap) => snap.docChanges().some((c) => !c.doc.metadata.hasPendingWrites);
 
+export const KINDS = ['tournaments', 'players', 'beys'];
+
 function listen(id) {
-  const col = (name) => F.collection(db, 'users', id, name);
-  unsubs.push(
-    F.onSnapshot(
-      col('tournaments'),
-      (snap) => cb.onData('tournaments', parseDocs(snap), isRemote(snap), snap.metadata),
-      (e) => cb.onError(e),
-    ),
-  );
-  unsubs.push(
-    F.onSnapshot(
-      col('players'),
-      (snap) => cb.onData('players', parseDocs(snap), isRemote(snap), snap.metadata),
-      (e) => cb.onError(e),
-    ),
-  );
+  for (const kind of KINDS) {
+    unsubs.push(
+      F.onSnapshot(
+        F.collection(db, 'users', id, kind),
+        (snap) => cb.onData(kind, parseDocs(snap), isRemote(snap), snap.metadata),
+        (e) => cb.onError(e),
+      ),
+    );
+  }
 }
 
 function stopListening() {

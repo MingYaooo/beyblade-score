@@ -8,12 +8,13 @@ export function loadLocal() {
     const db = raw ? JSON.parse(raw) : null;
     if (db && typeof db.tournaments === 'object') {
       db.players ??= {};
+      db.beys ??= {};
       return db;
     }
   } catch {
     /* 讀不到就當作空的 */
   }
-  return { tournaments: {}, players: {} };
+  return { tournaments: {}, players: {}, beys: {} };
 }
 
 export function saveLocal(db) {

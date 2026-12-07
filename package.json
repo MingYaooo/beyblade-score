@@ -6,6 +6,7 @@
   "description": "Beyblade X 私人賽賽程與計分工具",
   "scripts": {
     "test": "node --test \"tests/**/*.test.js\"",
-    "start": "node scripts/serve.js"
+    "start": "node scripts/serve.js",
+    "update-blades": "node scripts/update-blades.mjs"
   }
 }

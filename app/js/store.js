@@ -16,7 +16,8 @@ const state = {
   user: null,
   tournaments: new Map(),
   players: new Map(),
-  loaded: { tournaments: false, players: false },
+  beys: new Map(), // 陀螺：自訂陀螺、內建陀螺的照片
+  loaded: { tournaments: false, players: false, beys: false },
   fromCache: false,
   error: null,
 };
@@ -60,6 +61,7 @@ function loadLocalState() {
   }
   state.tournaments = new Map(Object.entries(db.tournaments));
   state.players = new Map(Object.entries(db.players));
+  state.beys = new Map(Object.entries(db.beys || {}));
 }
 
 function useLocal() {
@@ -93,9 +95,10 @@ export async function init() {
         if (user) {
           state.mode = 'cloud';
           state.ready = false;
-          state.loaded = { tournaments: false, players: false };
+          state.loaded = { tournaments: false, players: false, beys: false };
           state.tournaments = new Map();
           state.players = new Map();
+          state.beys = new Map();
         } else {
           useLocal();
         }
@@ -107,7 +110,7 @@ export async function init() {
         state.loaded[kind] = true;
         state.fromCache = meta.fromCache;
         const wasReady = state.ready;
-        state.ready = state.loaded.tournaments && state.loaded.players;
+        state.ready = state.loaded.tournaments && state.loaded.players && state.loaded.beys;
         if (state.ready) emit(remote || !wasReady);
       },
       onError: (e) => {
@@ -166,6 +169,8 @@ export const getTournament = (id) => (state.tournaments.has(id) ? structuredClon
 export const listPlayers = () => [...state.players.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
 export const getPlayer = (id) => state.players.get(id) || null;
 export const findPlayerByName = (name) => [...state.players.values()].find((p) => p.name.trim() === String(name).trim()) || null;
+export const listBeys = () => [...state.beys.values()];
+export const getBey = (id) => state.beys.get(id) || null;
 
 // ---------- 寫入 ----------
 function persist(kind, obj) {
@@ -221,6 +226,18 @@ export function deletePlayer(id) {
   unpersist('players', id);
 }
 
+/** 陀螺資料（自訂陀螺，或內建陀螺的照片；id 與內建陀螺相同時代表覆寫） */
+export function saveBey(b) {
+  const copy = { ...b, updatedAt: Date.now() };
+  state.beys.set(copy.id, copy);
+  persist('beys', copy);
+  return copy;
+}
+export function deleteBey(id) {
+  state.beys.delete(id);
+  unpersist('beys', id);
+}
+
 /** 清除資料：kinds 例如 ['tournaments'] 或 ['tournaments', 'players'] */
 export async function clearAll(kinds) {
   const items = kinds.flatMap((kind) => [...state[kind].keys()].map((id) => ({ kind, id })));
@@ -241,6 +258,7 @@ export function exportAll() {
     version: 2,
     exportedAt: new Date().toISOString(),
     players: listPlayers(),
+    beys: listBeys(),
     tournaments: listTournaments(),
   };
 }
@@ -248,27 +266,33 @@ export function exportAll() {
 /** 匯入完整備份或單場比賽（舊格式）；同名玩家會合併 */
 export async function importData(obj) {
   let input;
-  if (obj && Array.isArray(obj.tournaments)) input = { players: obj.players || [], tournaments: obj.tournaments };
+  if (obj && Array.isArray(obj.tournaments)) input = { players: obj.players || [], tournaments: obj.tournaments, beys: obj.beys || [] };
   else if (obj && Array.isArray(obj.players) && Array.isArray(obj.defs)) input = { players: [], tournaments: [obj] };
   else throw new Error('看不懂這個檔案的格式');
   for (const t of input.tournaments) {
     t.results ??= {};
     t.live ??= {};
   }
-  const merged = mergeData(input, listPlayers());
+  const merged = { ...mergeData(input, listPlayers()), beys: input.beys || [] };
   await writeAll(merged);
   return { players: merged.players.length, tournaments: merged.tournaments.length };
 }
 
-async function writeAll({ players, tournaments }) {
+async function writeAll({ players, tournaments, beys = [] }) {
   for (const p of players) state.players.set(p.id, p);
   for (const t of tournaments) state.tournaments.set(t.id, t);
+  for (const b of beys) state.beys.set(b.id, b);
   if (state.mode === 'cloud') {
-    await cloud.writeMany([...players.map((obj) => ({ kind: 'players', obj })), ...tournaments.map((obj) => ({ kind: 'tournaments', obj }))]);
+    await cloud.writeMany([
+      ...players.map((obj) => ({ kind: 'players', obj })),
+      ...tournaments.map((obj) => ({ kind: 'tournaments', obj })),
+      ...beys.map((obj) => ({ kind: 'beys', obj })),
+    ]);
   } else {
     const db = Local.loadLocal();
     for (const p of players) db.players[p.id] = p;
     for (const t of tournaments) db.tournaments[t.id] = t;
+    for (const b of beys) db.beys[b.id] = b;
     Local.saveLocal(db);
   }
   emit();
@@ -284,7 +308,7 @@ export function pendingLocalUpload() {
 
 export async function uploadLocalToCloud() {
   const db = Local.loadLocal();
-  const res = mergeData({ players: Object.values(db.players), tournaments: Object.values(db.tournaments) }, listPlayers());
+  const res = { ...mergeData({ players: Object.values(db.players), tournaments: Object.values(db.tournaments) }, listPlayers()), beys: Object.values(db.beys || {}) };
   await writeAll(res);
   Local.setFlag(`uploaded:${state.user.uid}`, String(Date.now()));
   return { players: res.players.length, tournaments: res.tournaments.length };
