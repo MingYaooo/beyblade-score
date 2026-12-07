@@ -203,6 +203,24 @@ export async function getOne(kind, id) {
   }
 }
 
+// ---------- 攝影機連線資訊（不是 JSON 包裝，直接存欄位） ----------
+export function setRaw(kind, id, data, merge = true) {
+  if (!base) return Promise.reject(new Error('尚未加入社團'));
+  return F.setDoc(F.doc(db, base, kind, id), data, { merge });
+}
+export function watchRaw(kind, id, fn) {
+  if (!base) throw new Error('尚未加入社團');
+  return F.onSnapshot(
+    F.doc(db, base, kind, id),
+    (snap) => fn(snap.exists() ? snap.data() : null),
+    (e) => cb.onError(e),
+  );
+}
+export function deleteRaw(kind, id) {
+  if (!base) return Promise.resolve();
+  return F.deleteDoc(F.doc(db, base, kind, id)).catch(() => {});
+}
+
 // ---------- 寫入 ----------
 /** 權限規則需要的頂層欄位 */
 function metaOf(kind, obj) {

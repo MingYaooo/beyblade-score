@@ -6,6 +6,7 @@ import { uid } from './core/util.js';
 import * as C from './catalog.js';
 import { playIntro } from './intro.js';
 import * as BGM from './bgm.js';
+import * as CAM from './cam.js';
 
 
 const app = document.getElementById('app');
@@ -403,6 +404,7 @@ function route() {
     if (st.configured && !st.user && (!st.localChosen || pendingInvite)) return renderLogin(pendingInvite);
     if (!st.ready) return renderLoading('正在載入社團資料…');
     if (st.mode === 'cloud' && st.needsClub) return renderClubSetup(pendingInvite);
+    if (parts[0] === 'cam' && parts[1]) return renderCamPhone(parts[1]);
     // 新成員：先連結自己的玩家資料
     if (st.mode === 'cloud' && !S.isAdmin() && !S.myPlayerId() && parts[0] !== 'settings') return renderOnboard();
 
@@ -2639,7 +2641,7 @@ function liveMatchCard(t, m, hot) {
   };
   const side = (id, sc, win) => `<div class="lv-side ${win ? 'win' : ''}">${playerAvatar(t, id, 'av-live')}<div class="lv-name">${esc(nameOf(t, id))}</div><div class="lv-score">${sc}</div>${deckRow(id)}</div>`;
   const status = r ? `<span class="tag tag-done">${esc(nameOf(t, r.winner))} 獲勝</span>` : m.live ? '<span class="tag tag-live">● 進行中</span>' : '<span class="tag">等待開始</span>';
-  return `<div class="lv-card ${hot ? 'hot' : ''} ${r ? 'done' : ''}">
+  return `<div class="lv-card ${hot ? 'hot' : ''} ${r ? 'done' : ''} ${S.isAdmin() && m.status === 'ready' && liveScoring === m.id ? 'scoring' : ''}">
     <div class="lv-top"><span>${esc(T.matchLabel(m))}</span><span class="muted">先到 ${m.target} 分</span></div>
     <div class="lv-vs">${side(m.p1, s1, r && r.winner === m.p1)}<div class="lv-mid">VS</div>${side(m.p2, s2, r && r.winner === m.p2)}</div>
     <div class="lv-foot">${status}${lastEvent(t, m)}${
@@ -2680,6 +2682,232 @@ function liveScorePanel(t, m, battles) {
     </div>
     ${sideHtml(2, deck2, sel.s2, usage.used2)}
   </div>`;
+}
+
+// ---------- 手機攝影機（電腦端） ----------
+let camHost = null; // 等待 / 連線中的工作階段
+let camStream = null; // 收到的手機影像
+let camVideo = null; // 一直留著的 <video>，重畫畫面時搬到新位置
+let camRec = null; // 錄影中
+let camRecTimer = null;
+let camOverlay = {};
+let camStateText = '';
+
+function attachCamVideo() {
+  const slot = app.querySelector('[data-camslot]');
+  if (!slot || !camStream) return;
+  if (!camVideo) {
+    camVideo = document.createElement('video');
+    camVideo.playsInline = true;
+    camVideo.autoplay = true;
+    camVideo.muted = true; // 電視上不播現場聲音（避免回音）；錄影會錄進去
+    camVideo.className = 'lv-cam-video';
+  }
+  if (camVideo.srcObject !== camStream) camVideo.srcObject = camStream;
+  slot.prepend(camVideo);
+  camVideo.play().catch(() => {});
+  updateRecTime();
+}
+
+function camBlock() {
+  const o = camOverlay || {};
+  return `<section class="lv-cam-wrap">
+    <div class="lv-cam" data-camslot>
+      ${camRec ? '<span class="lv-rec">● REC <b data-rectime>00:00</b></span>' : ''}
+      ${o.n1 ? `<div class="lv-cam-bar"><span>${esc(o.n1)}</span><b>${o.s1 ?? 0} : ${o.s2 ?? 0}</b><span>${esc(o.n2)}</span></div>` : ''}
+    </div>
+    <div class="lv-cam-ctl">
+      <button class="btn ${camRec ? 'danger-solid' : 'primary'}" data-action="camRec">${camRec ? '⏹ 停止並存檔' : '⏺ 開始錄影'}</button>
+      ${window.showDirectoryPicker ? `<button class="btn" data-action="camFolder">📁 ${CAM.folderName() ? `存到：${esc(CAM.folderName())}` : '選擇存檔資料夾'}</button>` : '<span class="muted small">影片會存到「下載」資料夾</span>'}
+      <span class="muted small">${esc(camStateText)}</span>
+      <button class="btn" data-action="camClose">✕ 中斷攝影機</button>
+    </div>
+  </section>`;
+}
+
+function updateRecTime() {
+  clearInterval(camRecTimer);
+  if (!camRec) return;
+  const tick = () => {
+    const el = app.querySelector('[data-rectime]');
+    if (!el) return;
+    const sec = Math.floor((Date.now() - camRec.startedAt) / 1000);
+    el.textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+  };
+  tick();
+  camRecTimer = setInterval(tick, 1000);
+}
+
+/** 錄影疊加的比分條資料：記分中的那場 → 目前對戰 → 最近結束的一場 */
+function overlayOf(t, st) {
+  const actAt = (m) => Math.max(m.live?.at || 0, m.result?.at || 0);
+  const m =
+    st.matches.find((x) => x.id === liveScoring) ||
+    st.matches.filter((x) => x.status === 'ready').sort((a, b) => actAt(b) - actAt(a))[0] ||
+    st.matches.filter((x) => x.status === 'done').sort((a, b) => actAt(b) - actAt(a))[0];
+  if (!m) return { title: t.name };
+  const battles = m.result?.battles?.length ? m.result.battles : m.live?.battles || [];
+  const [s1, s2] = m.result ? [m.result.score1, m.result.score2] : scoreFromBattles(battles);
+  const deck1 = S.getDeck(t.id, m.p1)?.revealed ? deckOf(t, m.p1) : null;
+  const deck2 = S.getDeck(t.id, m.p2)?.revealed ? deckOf(t, m.p2) : null;
+  const sel = m.status === 'ready' ? roundSelOf(t.id, m.id, battles, deck1, deck2) : null;
+  const last = battles[battles.length - 1];
+  const n1 = nameOf(t, m.p1);
+  const n2 = nameOf(t, m.p2);
+  const event = last ? (last.side === 0 ? '平手・重打' : `${last.side === 1 ? n1 : n2} ${FINISHES[last.type].name} +${FINISHES[last.type].points}`) : '';
+  const decided = battles.filter((x) => x.side !== 0).length;
+  return {
+    title: t.name,
+    matchLabel: T.matchLabel(m),
+    n1,
+    n2,
+    s1,
+    s2,
+    target: m.target,
+    round: m.result ? `${T.matchLabel(m)}・比賽結束` : `${T.matchLabel(m)}・第 ${decided + 1} 局`,
+    b1: sel && deck1 ? deck1[sel.s1]?.entry?.name : '',
+    b2: sel && deck2 ? deck2[sel.s2]?.entry?.name : '',
+    event,
+    eventAt: m.result?.at || m.live?.at || 0,
+  };
+}
+
+function camModalHtml(url) {
+  return `<h3 class="modal-title">📹 連接手機攝影機</h3>
+    <p class="muted small modal-note">用手機掃描 QR Code（手機要登入社團帳號），允許使用相機後，畫面就會出現在大螢幕上。<b>手機和電腦連同一個 Wi-Fi</b> 最順。</p>
+    <div class="qr cam-qr" data-camqr></div>
+    <input type="text" readonly value="${esc(url)}">
+    <p class="center" data-camstatus>${esc(camStateText || '等待手機掃描…')}</p>
+    <div class="modal-btns"><button class="btn" data-maction="cancel">取消</button><button class="btn primary" data-maction="ok">好</button></div>`;
+}
+
+async function openCamHost() {
+  try {
+    if (!camHost) {
+      camStateText = '等待手機掃描…';
+      camHost = await CAM.hostSession({
+        onStream: (stream) => {
+          camStream = stream;
+          if (document.querySelector('[data-camqr]')) closeModal();
+          toast('📹 攝影機已連線', 3000);
+          route();
+        },
+        onState: (state, text) => {
+          camStateText = text;
+          const el = document.querySelector('[data-camstatus]');
+          if (el) el.textContent = text;
+          if (state === 'failed') toast(`攝影機${text}。請確認手機和電腦在同一個 Wi-Fi，再請手機按「重新連線」。`, 6000);
+        },
+      });
+    }
+  } catch (err) {
+    camHost = null;
+    return toast(err.message, 5000);
+  }
+  if (camStream) return toast('攝影機已經連線；要換手機請先按「中斷攝影機」');
+  showModal(camModalHtml(camHost.url), { ok: closeModal, cancel: closeModal });
+  drawQr(modalRoot, '[data-camqr]', camHost.url);
+}
+
+function closeCamHost() {
+  camHost?.close();
+  camHost = null;
+  camStream?.getTracks().forEach((x) => x.stop());
+  camStream = null;
+  if (camVideo) camVideo.srcObject = null;
+  camStateText = '';
+}
+
+async function toggleRecording(t) {
+  if (!camStream) return;
+  if (!camRec) {
+    try {
+      camRec = CAM.startRecording(camStream, () => {
+        const o = camOverlay || {};
+        // 最新一局的終結方式只在 5 秒內顯示
+        return { ...o, event: o.event && Date.now() - (o.eventAt || 0) < 5000 ? o.event : '' };
+      });
+      toast('⏺ 開始錄影');
+    } catch (err) {
+      camRec = null;
+      toast(`無法錄影：${err.message}`, 5000);
+    }
+    route();
+    return;
+  }
+  const rec = camRec;
+  camRec = null;
+  clearInterval(camRecTimer);
+  route();
+  const { blob, ext } = await rec.stop();
+  const o = camOverlay || {};
+  const d = new Date(rec.startedAt);
+  const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
+  const name = [t.name, o.matchLabel, o.n1 && o.n2 ? `${o.n1}vs${o.n2}` : '', stamp].filter(Boolean).join('_');
+  const msg = await CAM.saveVideo(blob, `${name}.${ext}`);
+  toast(`💾 ${msg}（${Math.round(blob.size / 1024 / 1024)} MB）`, 6000);
+}
+
+// ---------- 手機攝影機（手機端） ----------
+let camPhone = null;
+function renderCamPhone(id) {
+  mount(
+    `<div class="cam-phone">
+      <video class="cam-video" data-camvideo playsinline muted autoplay></video>
+      <div class="cam-top"><span class="cam-dot"></span><span data-camstate>啟動相機中…</span></div>
+      <div class="cam-bar">
+        <button class="btn" data-action="flip">🔄 切換鏡頭</button>
+        <button class="btn" data-action="retry">重新連線</button>
+        <button class="btn danger" data-action="stop">結束</button>
+      </div>
+      <p class="cam-tip">請保持這個畫面開著、螢幕不要關閉。建議接電源、用腳架固定。</p>
+    </div>`,
+    {
+      flip: async () => {
+        try {
+          await camPhone?.session?.switchCamera();
+        } catch (err) {
+          toast(err.message, 4000);
+        }
+      },
+      retry: async () => {
+        try {
+          await camPhone?.session?.reconnect();
+        } catch (err) {
+          toast(err.message, 4000);
+        }
+      },
+      stop: () => {
+        camPhone?.session?.close();
+        camPhone = null;
+        keepAwake(false);
+        go('/');
+      },
+    },
+  );
+  const video = app.querySelector('[data-camvideo]');
+  const setState = (state, text) => {
+    const el = app.querySelector('[data-camstate]');
+    if (el) el.textContent = text;
+    app.querySelector('.cam-phone')?.setAttribute('data-state', state);
+  };
+  keepAwake(true);
+  if (camPhone?.id === id && camPhone.session) {
+    video.srcObject = camPhone.session.stream;
+    video.play().catch(() => {});
+    return;
+  }
+  camPhone?.session?.close();
+  camPhone = { id, session: null };
+  CAM.cameraSession(id, { video, onState: setState })
+    .then((session) => {
+      if (camPhone?.id === id) camPhone.session = session;
+      else session.close();
+    })
+    .catch((err) => {
+      const msg = err?.name === 'NotAllowedError' ? '沒有相機權限：請在瀏覽器設定允許這個網站使用相機和麥克風' : err.message;
+      setState('failed', msg);
+    });
 }
 
 /** 大螢幕記一局：side 0 = 平手 */
@@ -2757,10 +2985,11 @@ function renderLive(t, params = new URLSearchParams()) {
         <a class="live-exit" href="#/t/${t.id}" title="離開大螢幕模式">‹</a>
         <div class="live-title"><h1>${esc(t.name)}</h1><small>${esc(settingsLine(t))}・${esc(stage)}</small></div>
         <span class="live-sync ${stt.mode === 'cloud' && !stt.offline ? 'on' : ''}">${syncText}</span>
+        ${S.isAdmin() && stt.mode === 'cloud' ? `<button class="live-fs ${camStream ? 'on' : ''}" data-action="camOpen" title="手機攝影機">📹</button>` : ''}
         <button class="live-fs" data-action="fullscreen" title="全螢幕">⛶</button>
       </header>
       <div class="live-body">
-        <section class="live-main">${main || '<div class="lv-wait">等待比賽開始…</div>'}</section>
+        <section class="live-main">${camStream ? camBlock() : ''}${main || '<div class="lv-wait">等待比賽開始…</div>'}</section>
         <aside class="live-side">${side}</aside>
       </div>
     </div>`,
@@ -2772,6 +3001,23 @@ function renderLive(t, params = new URLSearchParams()) {
       intro: (el) => {
         const m = st.matches.find((x) => x.id === el.dataset.mid);
         if (m) startIntro(t, m);
+      },
+      camOpen: () => openCamHost(),
+      camRec: () => toggleRecording(t),
+      camFolder: async () => {
+        try {
+          const name = await CAM.chooseFolder();
+          toast(`影片會自動存到「${name}」`);
+          route();
+        } catch (err) {
+          if (err?.name !== 'AbortError') toast(err.message, 5000);
+        }
+      },
+      camClose: async () => {
+        if (camRec && !(await askConfirm('正在錄影，確定要中斷攝影機？錄到一半的影片會先存檔。', { ok: '中斷' }))) return;
+        if (camRec) await toggleRecording(t);
+        closeCamHost();
+        route();
       },
       lvToggle: (el) => {
         liveScoring = liveScoring === el.dataset.mid ? null : el.dataset.mid;
@@ -2797,6 +3043,8 @@ function renderLive(t, params = new URLSearchParams()) {
       },
     },
   );
+  camOverlay = overlayOf(t, st);
+  attachCamVideo();
   // 從比賽頁帶 ?intro=場次 進來：直接播放
   const want = params.get('intro');
   if (want && introPlayed !== `${t.id}/${want}`) {
@@ -3037,35 +3285,37 @@ function renderSettings() {
   if (inClub && admin) drawInviteQr();
 }
 
-/** 邀請連結的 QR Code（第一次用到時才載入產生 QR 的小程式庫） */
+/** QR Code（第一次用到時才載入產生 QR 的小程式庫）：畫在 root 裡的 selector 元素 */
 let qrLib = null;
-function drawInviteQr() {
-  const box = app.querySelector('[data-qr]');
-  const link = S.inviteLink();
-  if (!box || !link) return;
+function drawQr(root, selector, text) {
+  const box = root.querySelector(selector);
+  if (!box || !text) return;
   qrLib ??= new Promise((resolve, reject) => {
     if (window.qrcode) return resolve(window.qrcode);
-    const s = document.createElement('script');
-    s.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';
-    s.onload = () => resolve(window.qrcode);
-    s.onerror = () => {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';
+    sc.onload = () => resolve(window.qrcode);
+    sc.onerror = () => {
       qrLib = null;
       reject(new Error('QR Code 載入失敗'));
     };
-    document.head.appendChild(s);
+    document.head.appendChild(sc);
   });
   qrLib
     .then((qrcode) => {
       const qr = qrcode(0, 'M');
-      qr.addData(link);
+      qr.addData(text);
       qr.make();
-      const el = app.querySelector('[data-qr]');
+      const el = root.querySelector(selector);
       if (el) el.innerHTML = qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true });
     })
     .catch(() => {
-      const el = app.querySelector('[data-qr]');
-      if (el) el.innerHTML = '<div class="muted small">（離線時無法顯示 QR Code，請用複製連結）</div>';
+      const el = root.querySelector(selector);
+      if (el) el.innerHTML = '<div class="muted small">（離線時無法顯示 QR Code，請用連結）</div>';
     });
+}
+function drawInviteQr() {
+  drawQr(app, '[data-qr]', S.inviteLink());
 }
 
 // ---------- 資料變動時重新繪製 ----------
@@ -3089,7 +3339,8 @@ S.onChange(({ remote }) => {
   }
 
   // 正在輸入時不重畫，避免打字被打斷
-  const editing = currentPath === '/new' || (document.activeElement && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName));
+  // 攝影機頁一旦開始拍攝就不重畫（避免影像中斷）；還沒顯示前要照常重畫
+  const editing = currentPath === '/new' || (currentPath.startsWith('/cam/') && !!camPhone) || (document.activeElement && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName));
   if (editing && st.ready) return;
   void remote;
   route();

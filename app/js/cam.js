@@ -1,0 +1,309 @@
+// 手機當攝影機：手機的影像用 WebRTC 直接傳到電腦（大螢幕），不經過雲端
+// Firebase 只用來交換連線資訊（offer / answer），存在 clubs/main/cams/{id}
+//
+// 電腦：host = await hostSession({ onStream, onState })  → host.url（給手機掃的網址）、host.close()
+// 手機：cam = await cameraSession(id, { onState, video })  → cam.switchCamera()、cam.close()
+
+import * as S from './store.js';
+
+const ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+
+/** 等 ICE 候選位址收集完（同網路通常很快），最多等 3 秒 */
+function waitIce(pc) {
+  if (pc.iceGatheringState === 'complete') return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      pc.removeEventListener('icegatheringstatechange', check);
+      resolve();
+    };
+    const check = () => pc.iceGatheringState === 'complete' && done();
+    pc.addEventListener('icegatheringstatechange', check);
+    setTimeout(done, 3000);
+  });
+}
+
+const stateText = (s) =>
+  ({
+    new: '準備中',
+    connecting: '連線中…',
+    connected: '已連線',
+    disconnected: '連線中斷，嘗試重新連線…',
+    failed: '連線失敗',
+    closed: '已關閉',
+  })[s] || s;
+
+// ---------- 電腦端 ----------
+export async function hostSession({ onStream, onState }) {
+  const id = `cam-${Math.random().toString(36).slice(2, 10)}`;
+  let pc = null;
+  let handledOffer = null;
+  let closed = false;
+  await S.camWrite(id, { status: 'waiting', createdAt: Date.now() }, false);
+  onState?.('waiting', '等待手機掃描…');
+
+  const unwatch = S.camWatch(id, async (doc) => {
+    if (closed || !doc?.offer || doc.offer === handledOffer) return;
+    handledOffer = doc.offer;
+    // 手機（重新）連線：建立新的連線
+    pc?.close();
+    pc = new RTCPeerConnection(ICE);
+    pc.ontrack = (e) => onStream?.(e.streams[0]);
+    pc.onconnectionstatechange = () => onState?.(pc.connectionState, stateText(pc.connectionState));
+    try {
+      await pc.setRemoteDescription({ type: 'offer', sdp: doc.offer });
+      await pc.setLocalDescription(await pc.createAnswer());
+      await waitIce(pc);
+      await S.camWrite(id, { answer: pc.localDescription.sdp, status: 'answered' });
+      onState?.('connecting', '連線中…');
+    } catch (err) {
+      onState?.('failed', `連線失敗：${err.message}`);
+    }
+  });
+
+  return {
+    id,
+    url: `${location.origin}${location.pathname}#/cam/${id}`,
+    close() {
+      closed = true;
+      unwatch?.();
+      pc?.close();
+      S.camDelete(id);
+    },
+  };
+}
+
+// ---------- 手機端 ----------
+export async function cameraSession(id, { onState, video }) {
+  let facing = 'environment';
+  let stream = null;
+  let pc = null;
+  let answered = null;
+  let closed = false;
+
+  async function getStream() {
+    stream?.getTracks().forEach((t) => t.stop());
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true },
+    });
+    if (video) {
+      video.srcObject = stream;
+      video.muted = true;
+      await video.play().catch(() => {});
+    }
+    return stream;
+  }
+
+  async function connect() {
+    pc?.close();
+    answered = null;
+    pc = new RTCPeerConnection(ICE);
+    stream.getTracks().forEach((t) => pc.addTrack(t, stream));
+    pc.onconnectionstatechange = () => onState?.(pc.connectionState, stateText(pc.connectionState));
+    await pc.setLocalDescription(await pc.createOffer());
+    await waitIce(pc);
+    await S.camWrite(id, { offer: pc.localDescription.sdp, answer: null, status: 'offered', camAt: Date.now() });
+    onState?.('connecting', '等待電腦回應…');
+  }
+
+  await getStream();
+  await connect();
+  const unwatch = S.camWatch(id, async (doc) => {
+    if (closed) return;
+    if (!doc) return onState?.('closed', '電腦已關閉攝影機畫面');
+    if (doc.answer && doc.answer !== answered && pc.signalingState === 'have-local-offer') {
+      answered = doc.answer;
+      try {
+        await pc.setRemoteDescription({ type: 'answer', sdp: doc.answer });
+      } catch (err) {
+        onState?.('failed', `連線失敗：${err.message}`);
+      }
+    }
+  });
+
+  return {
+    get stream() {
+      return stream;
+    },
+    async switchCamera() {
+      facing = facing === 'environment' ? 'user' : 'environment';
+      await getStream();
+      // 換掉傳送中的影像 / 聲音軌，不用重新連線
+      for (const sender of pc.getSenders()) {
+        const t = stream.getTracks().find((x) => x.kind === sender.track?.kind);
+        if (t) await sender.replaceTrack(t);
+      }
+    },
+    async reconnect() {
+      await getStream();
+      await connect();
+    },
+    close() {
+      closed = true;
+      unwatch?.();
+      pc?.close();
+      stream?.getTracks().forEach((t) => t.stop());
+    },
+  };
+}
+
+// ---------- 錄影：影像＋轉播比分條，合成在畫布上再錄 ----------
+/**
+ * rec = startRecording(stream, getOverlay)
+ * getOverlay() 回傳 { title, n1, n2, s1, s2, b1, b2, round, event, target }（每一格重新讀，比分會即時更新）
+ * await rec.stop() → { blob, ext }
+ */
+export function startRecording(stream, getOverlay) {
+  const v = document.createElement('video');
+  v.srcObject = stream;
+  v.muted = true;
+  v.playsInline = true;
+  v.play().catch(() => {});
+  const W = 1280;
+  const H = 720;
+  const cv = document.createElement('canvas');
+  cv.width = W;
+  cv.height = H;
+  const g = cv.getContext('2d');
+
+  const draw = () => {
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, W, H);
+    // 影像置中、維持比例
+    const vw = v.videoWidth || 16;
+    const vh = v.videoHeight || 9;
+    const sc = Math.min(W / vw, H / vh);
+    const dw = vw * sc;
+    const dh = vh * sc;
+    if (v.readyState >= 2) g.drawImage(v, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    drawOverlay(g, W, H, getOverlay?.() || {});
+  };
+  const timer = setInterval(draw, 1000 / 30);
+
+  const out = cv.captureStream(30);
+  stream.getAudioTracks().forEach((t) => out.addTrack(t));
+  const types = ['video/mp4;codecs=avc1,mp4a', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+  const mimeType = types.find((t) => window.MediaRecorder?.isTypeSupported?.(t)) || '';
+  const rec = new MediaRecorder(out, { mimeType, videoBitsPerSecond: 4_000_000 });
+  const chunks = [];
+  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  rec.start(1000);
+  const startedAt = Date.now();
+
+  return {
+    startedAt,
+    stop() {
+      return new Promise((resolve) => {
+        rec.onstop = () => {
+          clearInterval(timer);
+          v.srcObject = null;
+          const type = rec.mimeType || 'video/webm';
+          resolve({ blob: new Blob(chunks, { type }), ext: type.includes('mp4') ? 'mp4' : 'webm' });
+        };
+        rec.stop();
+      });
+    },
+  };
+}
+
+function drawOverlay(g, W, H, o) {
+  if (!o.n1) return;
+  const barH = 92;
+  const y = H - barH - 24;
+  g.save();
+  // 底條
+  const grad = g.createLinearGradient(0, y, 0, y + barH);
+  grad.addColorStop(0, 'rgba(10,14,30,0.88)');
+  grad.addColorStop(1, 'rgba(4,6,14,0.92)');
+  g.fillStyle = grad;
+  roundRect(g, 40, y, W - 80, barH, 18);
+  g.fill();
+  g.strokeStyle = 'rgba(255,176,32,0.8)';
+  g.lineWidth = 3;
+  g.stroke();
+  // 中間比分
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = '#ffb020';
+  g.font = '900 54px system-ui, "Noto Sans TC", "Microsoft JhengHei", sans-serif';
+  g.fillText(`${o.s1 ?? 0}  :  ${o.s2 ?? 0}`, W / 2, y + barH / 2 + 2);
+  g.font = '700 18px system-ui, "Noto Sans TC", "Microsoft JhengHei", sans-serif';
+  g.fillStyle = '#aab4d0';
+  g.fillText(`${o.round || ''}${o.target ? `・先到 ${o.target} 分` : ''}`, W / 2, y + 14);
+  // 兩邊名字與陀螺
+  const side = (x, align, name, bey) => {
+    g.textAlign = align;
+    g.fillStyle = '#fff';
+    g.font = '800 34px system-ui, "Noto Sans TC", "Microsoft JhengHei", sans-serif';
+    g.fillText(name || '', x, y + 34);
+    g.fillStyle = '#ffd27a';
+    g.font = '700 20px system-ui, "Noto Sans TC", "Microsoft JhengHei", sans-serif';
+    g.fillText(bey ? `🌀 ${bey}` : '', x, y + 68);
+  };
+  side(80, 'left', o.n1, o.b1);
+  side(W - 80, 'right', o.n2, o.b2);
+  // 上方：比賽名稱與最新一局
+  g.textAlign = 'left';
+  g.font = '700 22px system-ui, "Noto Sans TC", "Microsoft JhengHei", sans-serif';
+  g.fillStyle = 'rgba(255,255,255,0.85)';
+  g.fillText(o.title || '', 44, 40);
+  if (o.event) {
+    g.textAlign = 'center';
+    g.font = '800 26px system-ui, "Noto Sans TC", "Microsoft JhengHei", sans-serif';
+    const tw = g.measureText(o.event).width + 40;
+    g.fillStyle = 'rgba(255,61,119,0.9)';
+    roundRect(g, W / 2 - tw / 2, y - 52, tw, 40, 20);
+    g.fill();
+    g.fillStyle = '#fff';
+    g.fillText(o.event, W / 2, y - 31);
+  }
+  // 錄影中紅點
+  g.fillStyle = '#ff3b3b';
+  g.beginPath();
+  g.arc(W - 60, 36, 9, 0, Math.PI * 2);
+  g.fill();
+  g.restore();
+}
+
+function roundRect(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+
+// ---------- 存檔 ----------
+let dirHandle = null;
+/** Chrome / Edge：選一個資料夾，之後每段影片自動存進去 */
+export async function chooseFolder() {
+  if (!window.showDirectoryPicker) throw new Error('這個瀏覽器不能指定資料夾，影片會存到「下載」資料夾');
+  dirHandle = await window.showDirectoryPicker({ mode: 'readwrite', id: 'beyblade-videos' });
+  return dirHandle.name;
+}
+export const folderName = () => dirHandle?.name || '';
+
+export async function saveVideo(blob, filename) {
+  const safe = filename.replace(/[\\/:*?"<>|]/g, '_');
+  if (dirHandle) {
+    try {
+      const fh = await dirHandle.getFileHandle(safe, { create: true });
+      const w = await fh.createWritable();
+      await w.write(blob);
+      await w.close();
+      return `已存到資料夾「${dirHandle.name}」：${safe}`;
+    } catch {
+      /* 失敗就改用下載 */
+    }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = safe;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+  return `已下載：${safe}`;
+}

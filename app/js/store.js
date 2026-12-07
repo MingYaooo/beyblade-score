@@ -559,6 +559,22 @@ export function saveBox(box) {
   return copy;
 }
 
+// ---------- 攝影機連線（需要登入雲端） ----------
+const needCloud = () => {
+  if (state.mode !== 'cloud' || !state.me) throw new Error('手機攝影機需要登入社團帳號');
+};
+export function camWrite(id, data, merge = true) {
+  needCloud();
+  return cloud.setRaw('cams', id, { ...data, uid: myUid(), at: Date.now() }, merge);
+}
+export function camWatch(id, fn) {
+  needCloud();
+  return cloud.watchRaw('cams', id, fn);
+}
+export function camDelete(id) {
+  if (state.mode === 'cloud') cloud.deleteRaw('cams', id);
+}
+
 // ---------- 出場 BGM（自訂曲，一位玩家一份；只在播放時讀取） ----------
 const bgmCache = new Map();
 /** 讀取玩家的自訂 BGM：{ id, url, name, start, seconds } 或 null */

@@ -85,6 +85,11 @@ service cloud.firestore {
         allow delete: if isAdmin(c) || (isMember(c) && resource.data.ownerUid == request.auth.uid);
       }
 
+      // 手機攝影機的連線資訊（短暫存在，連線後就用不到）
+      match /cams/{id} {
+        allow read, write: if isMember(c);
+      }
+
       match /boxes/{id} {
         // resource == null：還沒建立的陀螺盒（例如成員第一次打開自己的陀螺盒）
         allow read: if isAdmin(c) || (isMember(c) && (resource == null || resource.data.public == true || resource.data.ownerUid == request.auth.uid));
