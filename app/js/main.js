@@ -351,21 +351,69 @@ app.addEventListener('keydown', (e) => {
   }
 });
 
-function syncDot() {
+// ---------- 左側選單 ----------
+const drawer = document.createElement('div');
+drawer.className = 'drawer';
+drawer.hidden = true;
+document.body.appendChild(drawer);
+
+function drawerHtml() {
   const st = S.status();
-  if (!st.configured) return '';
-  if (st.mode === 'cloud') {
-    const off = st.offline;
-    return `<a class="sync-dot ${off ? 'off' : 'on'}" href="#/settings" title="${off ? '離線中，連線後自動同步' : '已同步到雲端'}">● ${off ? '離線' : '雲端'} ›</a>`;
+  const inClub = st.mode === 'cloud' && st.me;
+  const here = '#' + (location.hash.replace(/^#/, '').split('?')[0] || '/');
+  const item = (href, icon, label) =>
+    `<a class="dr-item ${here === href || (href !== '#/' && here.startsWith(href + '/')) ? 'on' : ''}" href="${href}"><span class="dr-ic">${icon}</span>${label}</a>`;
+  let acct = '';
+  if (st.configured) {
+    acct =
+      st.mode === 'cloud'
+        ? `<a class="dr-acct" href="#/settings">
+            ${st.user?.photo ? `<span class="av av-sm"><img src="${esc(st.user.photo)}" alt="" referrerpolicy="no-referrer"></span>` : avatarHtml(st.user?.name || '?', null, 'av-sm')}
+            <span class="dr-acct-main"><b>${esc(st.user?.name || '')}</b>
+              <small class="${st.offline ? 'off' : 'on'}">● ${st.offline ? '離線中，連線後自動同步' : '已同步到雲端'}</small></span></a>`
+        : `<a class="btn primary block" href="#/settings">☁ 登入 Google 帳號</a>
+           <p class="muted tiny">目前是本機模式，資料只存在這台裝置。</p>`;
   }
-  return `<a class="sync-dot local" href="#/settings" title="目前資料只存在這台裝置，按這裡登入雲端">☁ 登入 ›</a>`;
+  return `<div class="dr-backdrop" data-drclose></div>
+    <nav class="dr-panel" aria-label="選單">
+      <div class="dr-head"><span class="logo" aria-hidden="true"></span><b>陀螺賽事計分</b>
+        <button class="dr-x" data-drclose aria-label="關閉選單">✕</button></div>
+      ${acct}
+      <div class="dr-list">
+        ${item('#/', '🏆', '我的比賽')}
+        ${S.isAdmin() ? item('#/new', '＋', '建立新比賽') : ''}
+        ${S.myPlayerId() ? item('#/me', '🙋', '我的資料與陀螺盒') : ''}
+        ${item('#/players', '👥', '玩家名冊')}
+        ${item('#/beys', '🌀', '陀螺圖鑑')}
+        ${inClub ? item('#/club', '🏠', '社團') : ''}
+        ${item('#/settings', '☁', '同步與備份')}
+      </div>
+    </nav>`;
 }
+function openDrawer() {
+  drawer.innerHTML = drawerHtml();
+  drawer.hidden = false;
+  requestAnimationFrame(() => drawer.classList.add('open'));
+}
+function closeDrawer() {
+  if (drawer.hidden) return;
+  drawer.classList.remove('open');
+  setTimeout(() => (drawer.hidden = true), 200);
+}
+document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-menu]')) return openDrawer();
+  if (e.target.closest('[data-drclose]') || (drawer.contains(e.target) && e.target.closest('a'))) closeDrawer();
+});
+document.addEventListener('keydown', (e) => e.key === 'Escape' && closeDrawer());
+window.addEventListener('hashchange', closeDrawer);
 
 function topbar(title, { back, sub, right = '' } = {}) {
+  // 左邊：選單、返回、標題；右邊不放東西（帳號與同步狀態在選單裡）
   return `<header class="topbar">
-    ${back ? `<a class="back" href="#${back}" aria-label="返回">‹</a>` : '<span class="logo" aria-hidden="true"></span>'}
+    <button class="menu-btn" data-menu aria-label="選單">☰</button>
+    ${back ? `<a class="back" href="#${back}" aria-label="返回">‹</a>` : ''}
     <div class="tb-title"><h1>${esc(title)}</h1>${sub ? `<small>${esc(sub)}</small>` : ''}</div>
-    ${right}${syncDot()}
+    ${right}
   </header>`;
 }
 
@@ -621,19 +669,22 @@ function renderHome() {
       : st.configured
         ? '目前是本機模式，資料只存在這台裝置。到「同步與備份」可以登入雲端。'
         : '資料儲存在這台裝置的瀏覽器中，換裝置前請先匯出備份。';
+  // 首頁方塊數量（電腦上 4 個以下排一列，5～6 個排 3 欄）
+  const nTiles = 4 + (S.isAdmin() ? 1 : 0) + (S.myPlayerId() ? 1 : 0) + (st.mode === 'cloud' && st.me ? 1 : 0) - 1;
+  const tileCols = nTiles <= 4 ? nTiles : 3;
   mount(
     `${topbar('陀螺賽事計分')}
     <main class="page">
-      ${S.isAdmin() ? '<a class="btn primary block big" href="#/new?fresh">＋ 建立新比賽</a>' : ''}
-      ${S.myPlayerId() ? `<a class="btn ${S.isAdmin() ? '' : 'primary'} block me-btn" href="#/me">${playerAvatarById(S.myPlayerId(), 'av-sm')} 我的資料與陀螺盒</a>` : ''}
-      <div class="home-nav">
-        <a class="btn" href="#/players">👥 玩家名冊</a>
-        <a class="btn" href="#/beys">🌀 陀螺圖鑑</a>
-        ${st.mode === 'cloud' && st.me ? '<a class="btn" href="#/club">🏠 社團</a>' : ''}
-        <a class="btn" href="#/settings">☁ 同步與備份</a>
+      <div class="home-tiles" style="--cols:${tileCols}">
+        ${S.isAdmin() ? '<a class="tile primary" href="#/new?fresh"><span class="tile-ic">＋</span>建立比賽</a>' : ''}
+        ${S.myPlayerId() ? `<a class="tile" href="#/me"><span class="tile-ic">${playerAvatarById(S.myPlayerId(), 'av-md')}</span>我的陀螺盒</a>` : ''}
+        <a class="tile" href="#/players"><span class="tile-ic">👥</span>玩家名冊</a>
+        <a class="tile" href="#/beys"><span class="tile-ic">🌀</span>陀螺圖鑑</a>
+        ${st.mode === 'cloud' && st.me ? '<a class="tile" href="#/club"><span class="tile-ic">🏠</span>社團</a>' : ''}
+        <a class="tile" href="#/settings"><span class="tile-ic">☁</span>同步與備份</a>
       </div>
-      <h2 class="section-title">我的比賽</h2>
-      ${cards || '<div class="empty">還沒有比賽，按上面的按鈕建立第一場吧！</div>'}
+      <h2 class="section-title">最近的比賽</h2>
+      ${cards || `<div class="empty">還沒有比賽${S.isAdmin() ? '，按上面的「建立比賽」開始第一場吧！' : '。'}</div>`}
       <p class="muted small center">${note}</p>
     </main>`,
   );
@@ -2296,8 +2347,8 @@ function renderTournament(t, tab) {
     route();
   };
   mount(
-    `${topbar(t.name, { back: '/', sub: settingsLine(t), right: `<a class="tb-btn" href="#/t/${t.id}/live" title="大螢幕模式">📺</a>` })}
-    <nav class="tabs">${tabs.map(([k, l]) => `<a href="#/t/${t.id}/${k}" class="${tab === k || (k === 'matches' && !['ranking', 'info'].includes(tab)) ? 'on' : ''}">${l}</a>`).join('')}</nav>
+    `${topbar(t.name, { back: '/', sub: settingsLine(t) })}
+    <nav class="tabs">${tabs.map(([k, l]) => `<a href="#/t/${t.id}/${k}" class="${tab === k || (k === 'matches' && !['ranking', 'info'].includes(tab)) ? 'on' : ''}">${l}</a>`).join('')}<a href="#/t/${t.id}/live" class="tab-live" title="大螢幕模式">📺 大螢幕</a></nav>
     <main class="page">${body}</main>`,
     {
       '@change': async (el) => {
