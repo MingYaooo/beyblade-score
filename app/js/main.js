@@ -7,9 +7,10 @@ import * as C from './catalog.js';
 import { playIntro } from './intro.js';
 import * as BGM from './bgm.js';
 import * as CAM from './cam.js';
+import { getFlag, setFlag } from './storage.js';
 
 /** 版本號：用來確認手機是否拿到最新版（每次更新手機攝影相關程式時改一下） */
-const APP_VERSION = '2026.12.08-2';
+const APP_VERSION = '2026.12.08-3';
 
 
 const app = document.getElementById('app');
@@ -2773,6 +2774,30 @@ let camRec = null; // 錄影中
 let camRecTimer = null;
 let camOverlay = {};
 let camStateText = '';
+let liveSideHidden = getFlag('liveSideHidden') === '1'; // 大螢幕右邊的排名是否收起
+let camTid = null; // 大螢幕目前顯示的比賽（手機遙控錄影時用來命名檔案）
+// 攝影機畫面的顯示方式（記在這台電腦）：rot = 旋轉角度，fill = 填滿畫面
+let camView = (() => {
+  try {
+    return { rot: 0, fill: false, ...JSON.parse(localStorage.getItem('camView') || '{}') };
+  } catch {
+    return { rot: 0, fill: false };
+  }
+})();
+function setCamView(v) {
+  camView = { ...camView, ...v };
+  try {
+    localStorage.setItem('camView', JSON.stringify(camView));
+  } catch {
+    /* 忽略 */
+  }
+  applyCamView();
+}
+function applyCamView() {
+  if (!camVideo) return;
+  camVideo.dataset.rot = String(camView.rot);
+  camVideo.classList.toggle('fill', camView.fill);
+}
 
 function attachCamVideo() {
   const slot = app.querySelector('[data-camslot]');
@@ -2786,6 +2811,7 @@ function attachCamVideo() {
   }
   if (camVideo.srcObject !== camStream) camVideo.srcObject = camStream;
   slot.prepend(camVideo);
+  applyCamView();
   camVideo.play().catch(() => {});
   updateRecTime();
 }
@@ -2800,7 +2826,9 @@ function camBlock() {
     <div class="lv-cam-ctl">
       <button class="btn ${camRec ? 'danger-solid' : 'primary'}" data-action="camRec">${camRec ? '⏹ 停止並存檔' : '⏺ 開始錄影'}</button>
       ${window.showDirectoryPicker ? `<button class="btn" data-action="camFolder">📁 ${CAM.folderName() ? `存到：${esc(CAM.folderName())}` : '選擇存檔資料夾'}</button>` : '<span class="muted small">影片會存到「下載」資料夾</span>'}
-      <span class="muted small">${esc(camStateText)}</span>
+      <button class="btn" data-action="camRotate" title="手機拿直的或橫放時，把畫面轉正">↻ 旋轉</button>
+      <button class="btn" data-action="camFill">${camView.fill ? '⤡ 顯示完整畫面' : '⤢ 填滿畫面'}</button>
+      <span class="muted small" data-camstatus>${esc(camStateText)}</span>
       <button class="btn" data-action="camClose">✕ 中斷攝影機</button>
     </div>
   </section>`;
@@ -2873,6 +2901,13 @@ async function openCamHost() {
           toast('📹 攝影機已連線', 3000);
           route();
         },
+        // 手機按了開始／停止錄影
+        onCommand: (action) => {
+          if (!camStream) return;
+          if ((action === 'start' && !camRec) || (action === 'stop' && camRec)) {
+            toggleRecording(S.getTournament(camTid) || { name: '比賽' });
+          } else camHost?.setRec(!!camRec, camRec?.startedAt);
+        },
         onState: (state, text) => {
           camStateText = text;
           const el = document.querySelector('[data-camstatus]');
@@ -2907,18 +2942,20 @@ async function toggleRecording(t) {
         const o = camOverlay || {};
         // 最新一局的終結方式只在 5 秒內顯示
         return { ...o, event: o.event && Date.now() - (o.eventAt || 0) < 5000 ? o.event : '' };
-      });
+      }, () => camView);
       toast('⏺ 開始錄影');
     } catch (err) {
       camRec = null;
       toast(`無法錄影：${err.message}`, 5000);
     }
+    camHost?.setRec(!!camRec, camRec?.startedAt);
     route();
     return;
   }
   const rec = camRec;
   camRec = null;
   clearInterval(camRecTimer);
+  camHost?.setRec(false);
   route();
   const { blob, ext } = await rec.stop();
   const o = camOverlay || {};
@@ -2931,11 +2968,38 @@ async function toggleRecording(t) {
 
 // ---------- 手機攝影機（手機端） ----------
 let camPhone = null;
+/** 手機上的錄影按鈕與 REC 計時（狀態由電腦回傳） */
+let phoneRecTimer = null;
+function showPhoneRec() {
+  const btn = app.querySelector('[data-camrecbtn]');
+  const badge = app.querySelector('[data-camrec]');
+  if (!btn || !camPhone) return;
+  const on = !!camPhone.rec?.on;
+  btn.disabled = !camPhone.connected;
+  btn.textContent = on ? '⏹ 停止錄影' : '⏺ 開始錄影';
+  btn.classList.toggle('primary', !on);
+  btn.classList.toggle('danger-solid', on);
+  badge.hidden = !on;
+  clearInterval(phoneRecTimer);
+  if (on && camPhone.rec.startedAt) {
+    const tick = () => {
+      const el = app.querySelector('[data-camrectime]');
+      if (!el) return clearInterval(phoneRecTimer);
+      const sec = Math.max(0, Math.floor((Date.now() - camPhone.rec.startedAt) / 1000));
+      el.textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+    };
+    tick();
+    phoneRecTimer = setInterval(tick, 1000);
+  }
+}
+
 function renderCamPhone(id) {
   mount(
     `<div class="cam-phone">
       <video class="cam-video" data-camvideo playsinline muted autoplay></video>
       <div class="cam-top"><span class="cam-dot"></span><span data-camstate>啟動相機中…</span></div>
+      <div class="cam-rec" data-camrec hidden>● REC <b data-camrectime>00:00</b></div>
+      <button class="btn primary block cam-recbtn" data-action="rec" data-camrecbtn disabled>⏺ 開始錄影</button>
       <div class="cam-bar">
         <button class="btn" data-action="flip">🔄 切換鏡頭</button>
         <button class="btn" data-action="retry">重新連線</button>
@@ -2951,6 +3015,18 @@ function renderCamPhone(id) {
         } catch (err) {
           toast(err.message, 4000);
         }
+      },
+      rec: async (el) => {
+        const on = camPhone?.rec?.on;
+        el.disabled = true;
+        el.textContent = on ? '停止中…' : '開始中…';
+        try {
+          await camPhone?.session?.sendRec(on ? 'stop' : 'start');
+        } catch (err) {
+          toast(err.message, 4000);
+        }
+        // 等電腦回傳狀態；5 秒沒反應就恢復按鈕
+        setTimeout(() => showPhoneRec(), 5000);
       },
       retry: async () => {
         try {
@@ -2977,11 +3053,22 @@ function renderCamPhone(id) {
   if (camPhone?.id === id && camPhone.session) {
     video.srcObject = camPhone.session.stream;
     video.play().catch(() => {});
+    showPhoneRec();
     return;
   }
   camPhone?.session?.close();
-  camPhone = { id, session: null };
-  CAM.cameraSession(id, { video, onState: setState })
+  camPhone = { id, session: null, rec: { on: false }, connected: false };
+  const onState = (state, text) => {
+    if (camPhone) camPhone.connected = state === 'connected';
+    setState(state, text);
+    showPhoneRec();
+  };
+  const onRec = (rec) => {
+    if (!camPhone) return;
+    camPhone.rec = rec;
+    showPhoneRec();
+  };
+  CAM.cameraSession(id, { video, onState, onRec })
     .then((session) => {
       if (camPhone?.id === id) camPhone.session = session;
       else session.close();
@@ -3067,14 +3154,20 @@ function renderLive(t, params = new URLSearchParams()) {
         <a class="live-exit" href="#/t/${t.id}" title="離開大螢幕模式">‹</a>
         <div class="live-title"><h1>${esc(t.name)}</h1><small>${esc(settingsLine(t))}・${esc(stage)}</small></div>
         <span class="live-sync ${stt.mode === 'cloud' && !stt.offline ? 'on' : ''}">${syncText}</span>
+        <button class="live-fs live-side-btn ${liveSideHidden ? '' : 'on'}" data-action="toggleSide" title="顯示／隱藏右邊的排名">📊 排名${liveSideHidden ? '' : ' ✓'}</button>
         <button class="live-fs" data-action="fullscreen" title="全螢幕">⛶</button>
       </header>
-      <div class="live-body">
+      <div class="live-body ${liveSideHidden ? 'no-side' : ''}">
         <section class="live-main">${camStream ? camBlock() : ''}${main || '<div class="lv-wait">等待比賽開始…</div>'}</section>
         <aside class="live-side">${side}</aside>
       </div>
     </div>`,
     {
+      toggleSide: () => {
+        liveSideHidden = !liveSideHidden;
+        setFlag('liveSideHidden', liveSideHidden ? '1' : null);
+        route();
+      },
       fullscreen: () => {
         if (document.fullscreenElement) document.exitFullscreen?.();
         else document.documentElement.requestFullscreen?.().catch(() => {});
@@ -3093,6 +3186,11 @@ function renderLive(t, params = new URLSearchParams()) {
         } catch (err) {
           if (err?.name !== 'AbortError') toast(err.message, 5000);
         }
+      },
+      camRotate: () => setCamView({ rot: (camView.rot + 90) % 360 }),
+      camFill: (el) => {
+        setCamView({ fill: !camView.fill });
+        el.textContent = camView.fill ? '⤡ 顯示完整畫面' : '⤢ 填滿畫面';
       },
       camClose: async () => {
         if (camRec && !(await askConfirm('正在錄影，確定要中斷攝影機？錄到一半的影片會先存檔。', { ok: '中斷' }))) return;
@@ -3125,6 +3223,7 @@ function renderLive(t, params = new URLSearchParams()) {
     },
   );
   camOverlay = overlayOf(t, st);
+  camTid = t.id;
   attachCamVideo();
   // 從比賽頁帶 ?intro=場次 進來：直接播放
   const want = params.get('intro');

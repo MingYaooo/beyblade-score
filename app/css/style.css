@@ -732,6 +732,14 @@ body.intro-open { overflow: hidden; }
 .lv-cam-wrap { margin-bottom: 18px; }
 .lv-cam { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 16px; overflow: hidden; border: 2px solid var(--line); }
 .lv-cam-video { width: 100%; height: 100%; object-fit: contain; display: block; }
+.lv-cam { container-type: size; }
+.lv-cam-video.fill { object-fit: cover; }
+.lv-cam-video[data-rot='180'] { transform: rotate(180deg); }
+.lv-cam-video[data-rot='90'], .lv-cam-video[data-rot='270'] {
+  position: absolute; top: 50%; left: 50%; width: 100cqh; height: 100cqw;
+  transform: translate(-50%, -50%) rotate(90deg);
+}
+.lv-cam-video[data-rot='270'] { transform: translate(-50%, -50%) rotate(270deg); }
 .lv-rec { position: absolute; top: 12px; right: 14px; background: rgba(0, 0, 0, 0.6); color: #ff5a5a; font-weight: 800; padding: 4px 12px; border-radius: 99px; animation: in-pulse 1.4s infinite; }
 .lv-rec b { color: #fff; font-variant-numeric: tabular-nums; }
 .lv-cam-bar {
@@ -850,6 +858,10 @@ body.is-live { background: #070b16; }
 .live-fs { background: var(--card); border: 1px solid var(--line); border-radius: 10px; width: 40px; height: 40px; cursor: pointer; font-size: 1.1rem; }
 .live-body { flex: 1; display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 24px; padding: 20px 24px; }
 .live-side { border-left: 1px solid var(--line); padding-left: 24px; }
+.live-body.no-side { grid-template-columns: minmax(0, 1fr); }
+.live-body.no-side .live-side { display: none; }
+.live-side-btn { width: auto; padding: 0 14px; font-size: 0.95rem; font-weight: 700; white-space: nowrap; }
+.live-side-btn.on { color: var(--accent); }
 .lv-h { font-size: clamp(0.95rem, 1.4vw, 1.2rem); color: var(--muted); margin: 6px 0 12px; }
 .lv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin-bottom: 20px; }
 .lv-card { background: var(--card); border: 2px solid var(--line); border-radius: 18px; padding: 16px 18px; transition: border-color 0.3s, box-shadow 0.3s; }
@@ -962,3 +974,15 @@ body.is-live { background: #070b16; }
 
 .live-btn { margin-top: 12px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px; border-color: rgba(255, 122, 26, 0.5); color: var(--accent); font-weight: 800; font-size: 1.05rem; }
 .live-btn small { color: var(--muted); font-weight: 500; font-size: 0.78rem; }
+
+/* 手機攝影頁：遙控電腦錄影 */
+.cam-recbtn { margin: 0; border-radius: 0; padding: 16px; font-size: 1.15rem; font-weight: 800; }
+.cam-recbtn:disabled { opacity: 0.45; }
+.cam-rec {
+  position: absolute; top: calc(64px + var(--safe-top)); left: 50%; transform: translateX(-50%);
+  background: rgba(220, 38, 38, 0.92); color: #fff; font-weight: 800; padding: 6px 16px; border-radius: 99px;
+  animation: cam-blink 1.2s ease-in-out infinite;
+}
+.cam-rec[hidden] { display: none; }
+.cam-rec b { font-variant-numeric: tabular-nums; }
+@keyframes cam-blink { 50% { opacity: 0.6; } }

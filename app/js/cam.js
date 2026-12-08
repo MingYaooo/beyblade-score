@@ -141,16 +141,23 @@ const stateText = (s) =>
   })[s] || s;
 
 // ---------- 電腦端 ----------
-export async function hostSession({ onStream, onState }) {
+export async function hostSession({ onStream, onState, onCommand }) {
   const id = `cam-${Math.random().toString(36).slice(2, 10)}`;
   let pc = null;
   let handledOffer = null;
+  let handledCmd = null;
   let closed = false;
   await S.camWrite(id, { status: 'waiting', createdAt: Date.now() }, false);
   onState?.('waiting', '等待手機掃描…');
 
   const unwatch = S.camWatch(id, async (doc) => {
-    if (closed || !doc?.offer || doc.offer === handledOffer) return;
+    if (closed || !doc) return;
+    // 手機按了開始／停止錄影
+    if (doc.recCmd && doc.recCmd.n !== handledCmd) {
+      handledCmd = doc.recCmd.n;
+      onCommand?.(doc.recCmd.action);
+    }
+    if (!doc.offer || doc.offer === handledOffer) return;
     handledOffer = doc.offer;
     // 手機（重新）連線：建立新的連線
     pc?.close();
@@ -171,6 +178,10 @@ export async function hostSession({ onStream, onState }) {
   return {
     id,
     url: `${location.origin}${location.pathname}#/cam/${id}`,
+    /** 把錄影狀態告訴手機（手機上顯示 REC 計時） */
+    setRec(on, startedAt = null) {
+      if (!closed) S.camWrite(id, { rec: { on: !!on, startedAt } }).catch(() => {});
+    },
     close() {
       closed = true;
       unwatch?.();
@@ -181,7 +192,7 @@ export async function hostSession({ onStream, onState }) {
 }
 
 // ---------- 手機端 ----------
-export async function cameraSession(id, { onState, video }) {
+export async function cameraSession(id, { onState, video, onRec }) {
   let facing = 'environment';
   let stream = null;
   let pc = null;
@@ -219,6 +230,7 @@ export async function cameraSession(id, { onState, video }) {
   const unwatch = S.camWatch(id, async (doc) => {
     if (closed) return;
     if (!doc) return onState?.('closed', '電腦已關閉攝影機畫面');
+    onRec?.(doc.rec || { on: false });
     if (doc.answer && doc.answer !== answered && pc.signalingState === 'have-local-offer') {
       answered = doc.answer;
       try {
@@ -242,6 +254,10 @@ export async function cameraSession(id, { onState, video }) {
         if (t) await sender.replaceTrack(t);
       }
     },
+    /** 請電腦開始 / 停止錄影（影片存在電腦） */
+    sendRec(action) {
+      return S.camWrite(id, { recCmd: { action, n: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}` } });
+    },
     async reconnect() {
       await getStream();
       await connect();
@@ -261,7 +277,7 @@ export async function cameraSession(id, { onState, video }) {
  * getOverlay() 回傳 { title, n1, n2, s1, s2, b1, b2, round, event, target }（每一格重新讀，比分會即時更新）
  * await rec.stop() → { blob, ext }
  */
-export function startRecording(stream, getOverlay) {
+export function startRecording(stream, getOverlay, getView) {
   const v = document.createElement('video');
   v.srcObject = stream;
   v.muted = true;
@@ -277,13 +293,21 @@ export function startRecording(stream, getOverlay) {
   const draw = () => {
     g.fillStyle = '#000';
     g.fillRect(0, 0, W, H);
-    // 影像置中、維持比例
-    const vw = v.videoWidth || 16;
-    const vh = v.videoHeight || 9;
-    const sc = Math.min(W / vw, H / vh);
-    const dw = vw * sc;
-    const dh = vh * sc;
-    if (v.readyState >= 2) g.drawImage(v, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    // 影像置中；rot = 旋轉角度（0/90/180/270），fill = 填滿畫面（裁掉多的部分）
+    const { rot = 0, fill = false } = getView?.() || {};
+    const side = rot % 180 !== 0;
+    const vw = (side ? v.videoHeight : v.videoWidth) || 16;
+    const vh = (side ? v.videoWidth : v.videoHeight) || 9;
+    const sc = fill ? Math.max(W / vw, H / vh) : Math.min(W / vw, H / vh);
+    if (v.readyState >= 2) {
+      g.save();
+      g.translate(W / 2, H / 2);
+      g.rotate((rot * Math.PI) / 180);
+      const dw = (side ? vh : vw) * sc;
+      const dh = (side ? vw : vh) * sc;
+      g.drawImage(v, -dw / 2, -dh / 2, dw, dh);
+      g.restore();
+    }
     drawOverlay(g, W, H, getOverlay?.() || {});
   };
   const timer = setInterval(draw, 1000 / 30);
