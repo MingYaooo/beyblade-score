@@ -4,7 +4,7 @@ import { FINISHES, FINISH_ORDER, scoreFromBattles, battleWinner } from './core/s
 import { computeCareers, emptyCareer } from './core/career.js';
 import { uid } from './core/util.js';
 import * as C from './catalog.js';
-import { playIntro } from './intro.js';
+import { playIntro, STYLES as INTRO_STYLES, DEFAULT_STYLE as INTRO_DEFAULT, styleName as introStyleName } from './intro.js';
 import * as BGM from './bgm.js';
 import * as CAM from './cam.js';
 import { getFlag, setFlag } from './storage.js';
@@ -886,6 +886,7 @@ function renderPlayer(id) {
         ${member ? `<div class="muted small">${member.role === 'admin' ? '社團管理者' : '社團成員'}${isMe ? '（這是你）' : ''}</div>` : ''}
       </section>
       ${editable ? bgmSection(p) : ''}
+      ${editable ? introStyleSection(p) : ''}
       <h2 class="section-title">${isMe ? '我的陀螺盒' : '陀螺盒'} ${boxVisible ? `<span class="muted small">（${boxBeys.length} 顆）</span>` : ''}</h2>
       ${
         boxVisible
@@ -967,6 +968,12 @@ function renderPlayer(id) {
           toast(err.message);
         }
       },
+      introPick: (el) => {
+        S.savePlayer({ ...p, introStyle: el.dataset.id });
+        toast(`出場動畫：${introStyleName(el.dataset.id)}`);
+        route();
+      },
+      introPreview: (el) => previewIntro(p, el.dataset.id),
       bgmPick: (el) => {
         BGM.stopPreview();
         S.savePlayer({ ...p, bgm: { kind: 'preset', id: el.dataset.id } });
@@ -1653,6 +1660,61 @@ async function bgmSourceOf(rp, fallback) {
   return { kind: 'preset', id: fallback };
 }
 
+/** 兩位名冊玩家過去的交手勝場：[a 贏的場數, b 贏的場數] */
+function headToHead(ra, rb) {
+  let a = 0;
+  let b = 0;
+  for (const t of S.listTournaments()) {
+    const pa = t.players.find((p) => p.rosterId === ra)?.id;
+    const pb = t.players.find((p) => p.rosterId === rb)?.id;
+    if (!pa || !pb) continue;
+    for (const m of T.getState(t).matches) {
+      if (m.status !== 'done' || !((m.p1 === pa && m.p2 === pb) || (m.p1 === pb && m.p2 === pa))) continue;
+      if (m.result.winner === pa) a++;
+      else b++;
+    }
+  }
+  return [a, b];
+}
+
+/** 出場動畫預覽：自己 vs 示範對手 */
+async function previewIntro(p, style) {
+  const box = S.getBox(p.id)?.beys || [];
+  const mine = box.slice(0, 3).map((b) => {
+    const e = C.getBeyEntry(b.ref);
+    return { name: e?.name || '?', code: e?.code || '', type: e?.type || '', imgHtml: beyImg(e, 'bey-img-intro', b.photo) };
+  });
+  const sample = C.listCatalog().slice(0, 3).map((e) => ({ name: e.name, code: e.code || '', type: e.type || '', imgHtml: beyImg(e, 'bey-img-intro') }));
+  const me = {
+    name: p.name,
+    avatarHtml: rosterAvatar(p, 'av'),
+    slogan: p.slogan || '',
+    style,
+    stats: careerOf(p.id),
+    deck: mine,
+    bgm: await bgmSourceOf(p, 'hot'),
+  };
+  const rival = { name: '示範對手', avatarHtml: avatarHtml('對', null, 'av'), slogan: '', style, stats: null, deck: sample, bgm: { kind: 'preset', id: 'edm' } };
+  BGM.stopPreview();
+  playIntro({ players: [me, rival], h2h: [0, 0] });
+}
+
+/** 個人資料頁：出場動畫風格（跟 BGM 一樣自己選，可預覽） */
+function introStyleSection(p) {
+  const cur = p.introStyle || INTRO_DEFAULT;
+  const opts = INTRO_STYLES.map(
+    (st) => `<div class="bgm-opt ${cur === st.id ? 'on' : ''}">
+      <button type="button" class="bgm-pick" data-action="introPick" data-id="${st.id}"><span class="bgm-radio"></span><span><b>${st.name}</b><small>${st.desc}</small></span></button>
+      <button type="button" class="bgm-play" data-action="introPreview" data-id="${st.id}" title="預覽">▶</button>
+    </div>`,
+  ).join('');
+  return `<h2 class="section-title">出場動畫 <span class="muted small">（大螢幕播出場介紹時，輪到你會用這個風格）</span></h2>
+    <section class="card bgm-card">
+      <div class="bgm-list">${opts}</div>
+      <p class="muted tiny">按 ▶ 用你自己的大頭照和陀螺預覽。最後的 VS 開戰畫面會用 X SIDE 選手選的風格。</p>
+    </section>`;
+}
+
 /** 播放某場對戰的出場介紹（並公開這兩位的牌組） */
 async function startIntro(t, m) {
   const pack = (pid) => {
@@ -1663,12 +1725,18 @@ async function startIntro(t, m) {
       name: info?.name || '?',
       avatarHtml: playerAvatar(t, pid, 'av'),
       slogan: rp?.slogan || '',
+      style: rp?.introStyle || INTRO_DEFAULT,
+      stats: rp ? careerOf(rp.id) : null,
       deck: deck.map((b) => ({ name: b.entry?.name || '?', code: b.entry?.code || '', type: b.entry?.type || '', imgHtml: beyImg(b.entry, 'bey-img-intro', b.photo) })),
     };
   };
   if (S.isAdmin()) S.revealDecks(t, [m.p1, m.p2]);
-  const players = [pack(m.p1), pack(m.p2)];
-  const rps = [m.p1, m.p2].map((pid) => {
+  // X SIDE 先出場（換邊時對調）
+  const order = isSwapped(t, m) ? [m.p2, m.p1] : [m.p1, m.p2];
+  const players = order.map(pack);
+  const rids = order.map((pid) => pinfo(t, pid)?.rosterId);
+  const h2h = rids[0] && rids[1] ? headToHead(rids[0], rids[1]) : null;
+  const rps = order.map((pid) => {
     const rid = pinfo(t, pid)?.rosterId;
     return rid ? S.getPlayer(rid) : null;
   });
@@ -1677,6 +1745,7 @@ async function startIntro(t, m) {
   players[1].bgm = b2;
   playIntro({
     players,
+    h2h,
     onClose: () => {
       if (S.isAdmin() && document.body.classList.contains('is-live')) liveScoring = m.id;
       route();

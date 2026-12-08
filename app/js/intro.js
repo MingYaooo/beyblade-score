@@ -1,16 +1,31 @@
-// 出場介紹動畫（大螢幕用）
-// 流程：選手 1 介紹 → 白光 → 陀螺 1、2、3 逐顆亮相 → 選手 1 牌組總覽
-//      → 選手 2 介紹 → … → 對戰畫面（VS）
+// 出場介紹動畫（大螢幕用）：4 種原創風格，每位選手可以自己選
+//   arena  賽場俯視：俯瞰賽場，陀螺從自己那一側發射進場繞圈；開戰時兩顆陀螺螺旋靠近、碰撞爆火花
+//   tv     體育轉播：像電視轉播的選手介紹，顯示生涯戰績、勝率、過去交手紀錄
+//   launch 發射倒數：速度線＋陀螺衝刺進場；開戰時 3、2、1、GO SHOOT!
+//   card   選手卡翻牌：收藏卡翻面亮相；開戰時兩張卡相撞
+// 流程：X SIDE 選手出場 → B SIDE 選手出場 → 開戰畫面（用 X SIDE 選手的風格）
 // 操作：自動播放；點畫面 / 空白鍵 / → 下一步；← 上一步；P 暫停；M 靜音；Esc 結束
 //
-// 使用：playIntro({ players: [{ name, avatarHtml, slogan, deck: [{ name, code, imgHtml, type }], bgm }], battleBgm, onClose })
-// bgm：{ kind: 'preset', id } 或 { kind: 'custom', url }；選手出場時播各自的 BGM，VS 畫面換成開戰曲
+// 使用：playIntro({ players: [X 選手, B 選手], h2h: [X 勝場, B 勝場] | null, battleBgm, onClose })
+//   選手：{ name, avatarHtml, slogan, deck: [{ name, code, imgHtml, type }], bgm, style, stats: { wins, losses, titles } }
+//   bgm：{ kind: 'preset', id } 或 { kind: 'custom', url }；選手出場時播各自的 BGM，開戰畫面換成開戰曲
 
 import { createMusic } from './bgm.js';
 
-const DUR = { profile: 2600, bey: 2600, summary: 3200, versus: 4200 };
+export const STYLES = [
+  { id: 'arena', name: '賽場俯視', desc: '俯瞰賽場，陀螺從你這一側發射進場繞圈' },
+  { id: 'tv', name: '體育轉播', desc: '像電視轉播，秀出生涯戰績、勝率和交手紀錄' },
+  { id: 'launch', name: '發射倒數', desc: '速度線衝刺進場，開戰前 3、2、1 倒數' },
+  { id: 'card', name: '選手卡翻牌', desc: '收藏卡翻面亮相，開戰時兩張卡相撞' },
+];
+export const DEFAULT_STYLE = 'arena';
+const styleOf = (p) => (STYLES.some((s) => s.id === p?.style) ? p.style : DEFAULT_STYLE);
+export const styleName = (id) => (STYLES.find((s) => s.id === id) || STYLES[0]).name;
+
+const DUR = { enter: 6200, versus: 5600 };
 const MUTE_KEY = 'beyblade-score:intro-mute';
 const TYPE_NAME = { attack: '攻擊', defense: '防禦', stamina: '持久', balance: '平衡' };
+const SIDES = ['X', 'B'];
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -97,91 +112,192 @@ function sfxBoom() {
   o.stop(t + 0.8);
 }
 
-// ---------- 畫面 ----------
-function slotsHtml(deck, filled) {
-  return [0, 1, 2]
-    .map((i) => {
-      const b = deck[i];
-      if (!b || i >= filled) return `<div class="in-slot empty"><b>SLOT #${i + 1}</b><span>STANDBY</span></div>`;
-      return `<div class="in-slot" style="animation-delay:${i * 0.12}s">
-        <div class="in-slot-tag">BLADE 0${i + 1}</div>
-        <div class="in-slot-img">${b.imgHtml}</div>
-        <div class="in-slot-name">${esc(b.name)}</div>
-        <div class="in-slot-code">${esc(b.code || '')}</div>
-      </div>`;
-    })
+
+// ---------- 共用小元件 ----------
+const sideTag = (i) => `<div class="in-sidetag s-${SIDES[i].toLowerCase()}">${SIDES[i]} SIDE</div>`;
+const rateOf = (s) => (s && s.wins + s.losses ? Math.round((s.wins / (s.wins + s.losses)) * 100) : null);
+/** 沒有牌組時，用大頭照當作「陀螺」 */
+const discs = (p) => (p.deck.length ? p.deck : [{ name: p.name, imgHtml: `<span class="bey-img bey-img-intro in-avdisc">${p.avatarHtml}</span>` }]);
+const statLine = (p) => {
+  const s = p.stats;
+  if (!s || !(s.wins + s.losses)) return '<span class="in-rookie">首次參賽</span>';
+  return `<span><b>${s.wins}</b> 勝 <b>${s.losses}</b> 敗</span><span>勝率 <b>${rateOf(s)}%</b></span>${s.titles ? `<span>🏆 ×<b>${s.titles}</b></span>` : ''}`;
+};
+
+// ---------- 賽場俯視 ----------
+const arenaBowl = () => `<div class="ar-bowl"><i class="ar-ring r1"></i><i class="ar-ring r2"></i><i class="ar-ring r3"></i><i class="ar-core"></i></div>`;
+function arenaEnter(p, i) {
+  const ds = discs(p);
+  const radii = [26, 18, 10];
+  const beys = ds
+    .map(
+      (b, k) => `<div class="ar-launch from-${i ? 'right' : 'left'}" style="--d:${0.5 + k * 0.8}s">
+        <div class="ar-orbit" style="--r:${radii[k]}vmin;--t:${1.6 + k * 0.5}s;--a:${k * 120 + (i ? 0 : 180)}deg"><div class="ar-bey">${b.imgHtml}</div></div>
+      </div>`,
+    )
     .join('');
+  const names = ds.map((b, k) => `<li style="--d:${0.7 + k * 0.8}s">${esc(b.name)}</li>`).join('');
+  return `<div class="in-scene st-arena side-${i ? 'b' : 'x'}">
+    <div class="ar-floor"></div>${arenaBowl()}${beys}
+    <div class="ar-plate">
+      ${sideTag(i)}
+      <div class="ar-av">${p.avatarHtml}</div>
+      <div class="ar-name">${esc(p.name)}</div>
+      ${p.slogan ? `<div class="ar-slogan">「${esc(p.slogan)}」</div>` : ''}
+      <ul class="ar-list">${p.deck.length ? names : ''}</ul>
+    </div>
+  </div>`;
+}
+function arenaVersus(ps) {
+  const one = (p, i) => `<div class="ar-launch from-${i ? 'right' : 'left'}" style="--d:0.2s">
+      <div class="ar-orbit spiral" style="--t:0.9s;--a:${i ? 0 : 180}deg"><div class="ar-bey">${discs(p)[0].imgHtml}</div></div>
+    </div>`;
+  const plate = (p, i) => `<div class="ar-vsplate p-${i ? 'b' : 'x'}">${sideTag(i)}<div class="ar-av">${p.avatarHtml}</div><div class="ar-name">${esc(p.name)}</div></div>`;
+  return `<div class="in-scene st-arena versus">
+    <div class="ar-floor"></div>${arenaBowl()}${one(ps[0], 0)}${one(ps[1], 1)}
+    <div class="in-spark" style="--d:2.6s"></div>
+    ${plate(ps[0], 0)}${plate(ps[1], 1)}
+    <div class="in-vs-big" style="--d:2.75s">VS</div>
+    <div class="in-go" style="--d:3.3s">BATTLE START!</div>
+  </div>`;
 }
 
-function render(step, players) {
-  const p = players[step.player];
-  switch (step.kind) {
-    case 'profile':
-    case 'summary': {
-      const filled = step.kind === 'summary' ? 3 : 0;
-      const next = players[step.player + 1];
-      return `<div class="in-scene in-profile ${step.kind}">
-        <div class="in-rays"></div>
-        <div class="in-profile-head">
-          <div class="in-avatar">${p.avatarHtml}</div>
-          <div>
-            <div class="in-chip">◆ CHALLENGER PROFILE</div>
-            <div class="in-name">${esc(p.name)}</div>
-            ${p.slogan ? `<div class="in-slogan">「${esc(p.slogan)}」</div>` : ''}
-          </div>
+// ---------- 體育轉播 ----------
+function tvEnter(p, i, ps) {
+  const ds = p.deck;
+  const rate = rateOf(p.stats);
+  return `<div class="in-scene st-tv side-${i ? 'b' : 'x'}">
+    <div class="tv-bg"></div>
+    <div class="tv-top"><span class="tv-live">● LIVE</span><span>PLAYER INTRODUCTION</span><span>${i + 1} / ${ps.length}</span></div>
+    <div class="tv-main">
+      <div class="tv-av">${p.avatarHtml}</div>
+      <div class="tv-info">
+        ${sideTag(i)}
+        <div class="tv-name">${esc(p.name)}</div>
+        ${p.slogan ? `<div class="tv-slogan">「${esc(p.slogan)}」</div>` : ''}
+        <div class="tv-stats">
+          <div class="tv-stat" style="--d:0.9s"><small>生涯戰績</small><b>${p.stats ? `${p.stats.wins} 勝 ${p.stats.losses} 敗` : '—'}</b></div>
+          <div class="tv-stat" style="--d:1.15s"><small>勝率</small><b>${rate === null ? '—' : `${rate}%`}</b><i class="tv-bar"><i style="--w:${rate || 0}%"></i></i></div>
+          <div class="tv-stat" style="--d:1.4s"><small>冠軍</small><b>${p.stats?.titles ? `🏆 × ${p.stats.titles}` : '—'}</b></div>
         </div>
-        <div class="in-deck-label">${p.deck.length ? '3ON3 出戰牌組' : '未登記牌組'}</div>
-        <div class="in-slots">${slotsHtml(p.deck, filled)}</div>
-        ${step.kind === 'summary' ? `<div class="in-next">${next ? `下一位挑戰者登場：${esc(next.name)} ›` : '準備開戰！ ›'}</div>` : ''}
-      </div>`;
-    }
-    case 'bey': {
-      const b = p.deck[step.slot];
-      const last = step.slot === p.deck.length - 1;
-      return `<div class="in-scene in-bey ${last ? 'last' : ''}">
-        <div class="in-stars"></div>
-        <div class="in-owner">${p.avatarHtml}<span>${esc(p.name)}</span></div>
-        <div class="in-band"></div>
-        <div class="in-bey-center">
-          <div class="in-bey-tag">◆ NO.0${step.slot + 1} // BATTLE BLADE</div>
-          <div class="in-bey-ring"><div class="in-bey-img">${b.imgHtml}</div></div>
-          <div class="in-bey-name">${esc(b.name)}</div>
-          <div class="in-bey-meta">${b.code ? `<span>${esc(b.code)}</span>` : ''}${b.type ? `<span class="t-${b.type}">${TYPE_NAME[b.type] || ''}</span>` : ''}</div>
-        </div>
-        <div class="in-dots">${[0, 1, 2].map((i) => `<i class="${i === step.slot ? 'on' : i < step.slot ? 'done' : ''}"></i>`).join('')}</div>
-      </div>`;
-    }
-    case 'versus': {
-      const side = (q, cls) => `<div class="in-vs-side ${cls}">
-        <div class="in-avatar">${q.avatarHtml}</div>
-        <div class="in-vs-name">${esc(q.name)}</div>
-        <div class="in-vs-deck">${q.deck.map((b) => `<div class="in-vs-bey">${b.imgHtml}</div>`).join('')}</div>
-      </div>`;
-      return `<div class="in-scene in-versus">
-        <div class="in-rays"></div>
-        ${side(players[0], 'left')}
-        <div class="in-vs-mark">VS</div>
-        ${side(players[1], 'right')}
-        <div class="in-vs-go">BATTLE START!</div>
-      </div>`;
-    }
-    default:
-      return '';
+      </div>
+    </div>
+    <div class="tv-deck">${
+      ds.length
+        ? ds.map((b, k) => `<div class="tv-bey" style="--d:${2 + k * 0.6}s">${b.imgHtml}<span>${esc(b.name)}</span>${b.type ? `<small class="t-${b.type}">${TYPE_NAME[b.type] || ''}</small>` : ''}</div>`).join('')
+        : '<div class="tv-nodeck">尚未登記出賽牌組</div>'
+    }</div>
+    <div class="tv-ticker"><span>BEYBLADE X 私人賽 ・ ${esc(p.name)} 登場 ・ ${SIDES[i]} SIDE ・ 3ON3 BATTLE ・ BEYBLADE X 私人賽 ・ ${esc(p.name)} 登場 ・ ${SIDES[i]} SIDE ・ 3ON3 BATTLE ・</span></div>
+  </div>`;
+}
+function tvVersus(ps, h2h) {
+  const [a, b] = ps;
+  const row = (label, x, y, d) => `<div class="tv-cmp" style="--d:${d}s"><b>${x}</b><span>${label}</span><b>${y}</b></div>`;
+  const ra = rateOf(a.stats);
+  const rb = rateOf(b.stats);
+  const side = (p, i) => `<div class="tv-vsside p-${i ? 'b' : 'x'}">${sideTag(i)}<div class="tv-av">${p.avatarHtml}</div><div class="tv-name">${esc(p.name)}</div></div>`;
+  return `<div class="in-scene st-tv versus">
+    <div class="tv-bg"></div>
+    <div class="tv-top"><span class="tv-live">● LIVE</span><span>HEAD TO HEAD</span><span></span></div>
+    <div class="tv-vs">
+      ${side(a, 0)}
+      <div class="tv-cmps">
+        <div class="in-vs-big small" style="--d:0.3s">VS</div>
+        ${row('勝場', a.stats?.wins ?? 0, b.stats?.wins ?? 0, 0.8)}
+        ${row('勝率', ra === null ? '—' : `${ra}%`, rb === null ? '—' : `${rb}%`, 1.05)}
+        ${row('冠軍', a.stats?.titles ?? 0, b.stats?.titles ?? 0, 1.3)}
+        ${row('過去交手', h2h ? h2h[0] : 0, h2h ? h2h[1] : 0, 1.55)}
+      </div>
+      ${side(b, 1)}
+    </div>
+    <div class="in-go" style="--d:2.4s">BATTLE START!</div>
+  </div>`;
+}
+
+// ---------- 發射倒數 ----------
+function launchEnter(p, i) {
+  const ds = discs(p);
+  return `<div class="in-scene st-launch side-${i ? 'b' : 'x'}">
+    <div class="ln-lines"></div>
+    <div class="ln-plate">
+      ${sideTag(i)}
+      <div class="ln-av">${p.avatarHtml}</div>
+      <div><div class="ln-name">${esc(p.name)}</div>${p.slogan ? `<div class="ln-slogan">「${esc(p.slogan)}」</div>` : ''}</div>
+    </div>
+    <div class="ln-rail">${ds
+      .map((b, k) => `<div class="ln-bey" style="--d:${0.9 + k * 0.7}s"><div class="ln-trail"></div>${b.imgHtml}<span>${esc(b.name)}</span></div>`)
+      .join('')}</div>
+    <div class="ln-ready" style="--d:3.4s">READY SET!</div>
+  </div>`;
+}
+function launchVersus(ps) {
+  const side = (p, i) => `<div class="ln-vsside p-${i ? 'b' : 'x'}">${sideTag(i)}<div class="ln-av">${p.avatarHtml}</div><div class="ln-name">${esc(p.name)}</div></div>`;
+  const dash = (p, i) => `<div class="ln-dash from-${i ? 'right' : 'left'}">${discs(p)[0].imgHtml}</div>`;
+  return `<div class="in-scene st-launch versus">
+    <div class="ln-lines fast"></div>
+    ${side(ps[0], 0)}${side(ps[1], 1)}
+    <div class="ln-count">${['3', '2', '1'].map((n, k) => `<b style="--d:${0.4 + k * 0.8}s">${n}</b>`).join('')}</div>
+    <div class="ln-shoot" style="--d:2.8s">GO SHOOT!</div>
+    ${dash(ps[0], 0)}${dash(ps[1], 1)}
+    <div class="in-spark" style="--d:3.35s"></div>
+  </div>`;
+}
+
+// ---------- 選手卡翻牌 ----------
+function cardFace(p, i) {
+  const rate = rateOf(p.stats);
+  const stars = rate === null ? 1 : Math.max(1, Math.min(5, Math.round(rate / 20)));
+  return `<div class="cd-face cd-front">
+      <div class="cd-head">${sideTag(i)}<span class="cd-stars">${'★'.repeat(stars)}${'☆'.repeat(5 - stars)}</span></div>
+      <div class="cd-av">${p.avatarHtml}</div>
+      <div class="cd-name">${esc(p.name)}</div>
+      ${p.slogan ? `<div class="cd-slogan">「${esc(p.slogan)}」</div>` : '<div class="cd-slogan muted">BLADER</div>'}
+      <div class="cd-beys">${discs(p).map((b) => `<span>${b.imgHtml}</span>`).join('')}</div>
+      <div class="cd-stats">${statLine(p)}</div>
+      <i class="cd-shine"></i>
+    </div>
+    <div class="cd-face cd-back"><div class="cd-logo">BX</div><div class="cd-backtxt">PLAYER CARD</div></div>`;
+}
+function cardEnter(p, i) {
+  return `<div class="in-scene st-card side-${i ? 'b' : 'x'}">
+    <div class="cd-bg"></div>
+    <div class="cd-card flip">${cardFace(p, i)}</div>
+    <div class="cd-deck">${p.deck.map((b, k) => `<div style="--d:${2 + k * 0.45}s">${esc(b.name)}</div>`).join('')}</div>
+  </div>`;
+}
+function cardVersus(ps) {
+  return `<div class="in-scene st-card versus">
+    <div class="cd-bg"></div>
+    <div class="cd-card clash x">${cardFace(ps[0], 0)}</div>
+    <div class="cd-card clash b">${cardFace(ps[1], 1)}</div>
+    <div class="in-spark" style="--d:1.05s"></div>
+    <div class="in-vs-big" style="--d:1.2s">VS</div>
+    <div class="in-go" style="--d:1.9s">BATTLE START!</div>
+  </div>`;
+}
+
+const RENDER = {
+  arena: { enter: arenaEnter, versus: arenaVersus, clashAt: 2600 },
+  tv: { enter: tvEnter, versus: tvVersus, clashAt: 0 },
+  launch: { enter: launchEnter, versus: launchVersus, clashAt: 3350, countAt: [400, 1200, 2000], goAt: 2800 },
+  card: { enter: cardEnter, versus: cardVersus, clashAt: 1050 },
+};
+
+function render(step, players, h2h) {
+  if (step.kind === 'enter') {
+    const p = players[step.player];
+    return RENDER[styleOf(p)].enter(p, step.player, players);
   }
+  return RENDER[styleOf(players[0])].versus(players, h2h);
 }
 
 function buildSteps(players) {
-  const steps = [];
-  players.forEach((p, i) => {
-    steps.push({ kind: 'profile', player: i });
-    p.deck.forEach((_, slot) => steps.push({ kind: 'bey', player: i, slot }));
-    if (p.deck.length) steps.push({ kind: 'summary', player: i });
-  });
+  const steps = players.map((_, i) => ({ kind: 'enter', player: i }));
   if (players.length === 2) steps.push({ kind: 'versus' });
   return steps;
 }
 
-export function playIntro({ players, battleBgm = { kind: 'preset', id: 'battle' }, onClose }) {
+export function playIntro({ players, h2h = null, battleBgm = { kind: 'preset', id: 'battle' }, onClose }) {
   const steps = buildSteps(players);
   const music = createMusic();
   music.setMuted(muted);
@@ -189,6 +305,7 @@ export function playIntro({ players, battleBgm = { kind: 'preset', id: 'battle' 
   let i = 0;
   let paused = false;
   let timer = null;
+  let fxTimers = [];
   const root = document.createElement('div');
   root.className = 'intro';
   root.innerHTML = `<div class="in-stage"></div><div class="in-flash"></div>
@@ -206,39 +323,52 @@ export function playIntro({ players, battleBgm = { kind: 'preset', id: 'battle' 
   const flash = root.querySelector('.in-flash');
   const progress = root.querySelector('.in-progress');
 
-  const sfxFor = (step, prev) => {
-    if (step.kind === 'bey') {
-      sfxWhoosh();
-      if (step.slot === players[step.player].deck.length - 1) setTimeout(() => sfxChing(true), 250);
-    } else if (step.kind === 'profile' || step.kind === 'versus') sfxBoom();
-    if (prev && prev.kind !== step.kind && (step.kind === 'bey' || step.kind === 'profile' || step.kind === 'versus')) sfxChing();
+  const doFlash = () => {
+    flash.classList.remove('go');
+    void flash.offsetWidth;
+    flash.classList.add('go');
+  };
+  const later = (ms, fn) => fxTimers.push(setTimeout(fn, ms));
+  const sfxFor = (step) => {
+    if (step.kind === 'enter') {
+      sfxBoom();
+      const n = Math.max(1, players[step.player].deck.length);
+      for (let k = 0; k < n; k++) later(600 + k * 750, () => sfxWhoosh());
+      later(600 + n * 750, () => sfxChing(true));
+      return;
+    }
+    const r = RENDER[styleOf(players[0])];
+    sfxWhoosh();
+    (r.countAt || []).forEach((ms) => later(ms, () => sfxChing()));
+    if (r.goAt) later(r.goAt, () => sfxChing(true));
+    later(r.clashAt || 300, () => {
+      sfxBoom();
+      if (r.clashAt) doFlash();
+    });
   };
 
   const show = (n, withFx = true) => {
     clearTimeout(timer);
-    const prev = steps[i];
+    fxTimers.forEach(clearTimeout);
+    fxTimers = [];
     i = Math.max(0, Math.min(steps.length - 1, n));
     const step = steps[i];
-    // 換場景（選手 ↔ 陀螺 ↔ VS）時白光一閃
-    if (withFx && (!prev || prev.kind !== step.kind || prev.player !== step.player)) {
-      flash.classList.remove('go');
-      void flash.offsetWidth;
-      flash.classList.add('go');
-    }
-    stage.innerHTML = render(step, players);
+    if (withFx) doFlash();
+    stage.innerHTML = render(step, players, h2h);
     music.play(step.kind === 'versus' ? battleBgm : players[step.player]?.bgm);
     progress.textContent = `${i + 1} / ${steps.length}`;
-    if (withFx) sfxFor(step, prev);
+    if (withFx) sfxFor(step);
     schedule();
   };
   const schedule = () => {
     clearTimeout(timer);
     if (paused) return;
     const step = steps[i];
-    timer = setTimeout(() => (i < steps.length - 1 ? show(i + 1) : close()), DUR[step.kind] || 2500);
+    timer = setTimeout(() => (i < steps.length - 1 ? show(i + 1) : close()), DUR[step.kind] || 5000);
   };
   const close = () => {
     clearTimeout(timer);
+    fxTimers.forEach(clearTimeout);
     music.stop(0.9);
     document.removeEventListener('keydown', onKey, true);
     root.remove();
