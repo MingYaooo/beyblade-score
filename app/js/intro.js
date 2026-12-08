@@ -163,6 +163,8 @@ function arenaVersus(ps) {
 }
 
 // ---------- 體育轉播 ----------
+/** 跑馬燈：一開始就鋪滿、無縫循環（換畫面時不會像沒跑完） */
+const ticker = (text) => `<div class="tv-ticker"><div class="tv-tick-track">${`<span>${text}</span>`.repeat(6)}</div></div>`;
 function tvEnter(p, i, ps) {
   const ds = p.deck;
   const rate = rateOf(p.stats);
@@ -187,7 +189,7 @@ function tvEnter(p, i, ps) {
         ? ds.map((b, k) => `<div class="tv-bey" style="--d:${2 + k * 0.6}s">${b.imgHtml}<span>${esc(b.name)}</span>${b.type ? `<small class="t-${b.type}">${TYPE_NAME[b.type] || ''}</small>` : ''}</div>`).join('')
         : '<div class="tv-nodeck">尚未登記出賽牌組</div>'
     }</div>
-    <div class="tv-ticker"><span>BEYBLADE X 私人賽 ・ ${esc(p.name)} 登場 ・ ${SIDES[i]} SIDE ・ 3ON3 BATTLE ・ BEYBLADE X 私人賽 ・ ${esc(p.name)} 登場 ・ ${SIDES[i]} SIDE ・ 3ON3 BATTLE ・</span></div>
+    ${ticker(`BEYBLADE X 私人賽 ・ ${esc(p.name)} 登場 ・ ${SIDES[i]} SIDE ・ 3ON3 BATTLE ・ `)}
   </div>`;
 }
 function tvVersus(ps, h2h) {
@@ -280,12 +282,19 @@ function cardVersus(ps) {
 const beyMeta = (b) =>
   `${b.code ? `<span class="bz-code">${esc(b.code)}</span>` : ''}${b.type ? `<span class="bz-type t-${b.type}">${TYPE_NAME[b.type] || ''}</span>` : ''}`;
 const slotDots = (p, slot) => `<div class="bz-dots">${p.deck.map((_, k) => `<i class="${k === slot ? 'on' : k < slot ? 'done' : ''}"></i>`).join('')}</div>`;
+/** 陀螺亮相的點綴：左右兩條香檳金光柱＋斜劃過的流星 */
+const METEORS = [
+  [12, 0, 22], [28, 0.5, 16], [46, 0.2, 26], [63, 0.9, 18], [78, 0.35, 24], [92, 1.1, 14], [36, 1.3, 20],
+];
+const beyDeco = () => `<div class="bz-deco"><i class="bz-pillar l"></i><i class="bz-pillar r"></i>${METEORS.map(
+  ([x, d, len]) => `<b style="--x:${x}vw;--d:${d}s;--len:${len}vh"></b>`,
+).join('')}</div>`;
 const owner = (p, i) => `<div class="bz-owner o-${i ? 'b' : 'x'}">${p.avatarHtml}<span>${esc(p.name)}</span>${sideTag(i)}</div>`;
 
 function arenaBey(p, i, slot) {
   const b = p.deck[slot];
   return `<div class="in-scene st-arena bz side-${i ? 'b' : 'x'}">
-    <div class="ar-floor"></div>${arenaBowl()}
+    <div class="ar-floor"></div>${arenaBowl()}${beyDeco()}
     <div class="bz-arena-bey from-${i ? 'right' : 'left'}"><div class="bz-wobble">${b.imgHtml}</div></div>
     ${owner(p, i)}
     <div class="bz-info">
@@ -299,7 +308,7 @@ function arenaBey(p, i, slot) {
 function tvBey(p, i, slot) {
   const b = p.deck[slot];
   return `<div class="in-scene st-tv bz side-${i ? 'b' : 'x'}">
-    <div class="tv-bg"></div>
+    <div class="tv-bg"></div>${beyDeco()}
     <div class="tv-top"><span class="tv-live">● LIVE</span><span>BLADE CHECK ${slot + 1} / ${p.deck.length}</span><span>${esc(p.name)}</span></div>
     <div class="bz-tv">
       <div class="bz-tv-img">${b.imgHtml}<i class="bz-tv-scan"></i></div>
@@ -310,13 +319,13 @@ function tvBey(p, i, slot) {
         <div class="bz-tv-owner">${p.avatarHtml}<span>${esc(p.name)} 的出賽陀螺</span></div>
       </div>
     </div>
-    <div class="tv-ticker"><span>BLADE CHECK ・ ${esc(b.name)} ・ ${esc(b.code || '')} ・ ${esc(p.name)} ・ BLADE CHECK ・ ${esc(b.name)} ・ ${esc(b.code || '')} ・ ${esc(p.name)} ・</span></div>
+    ${ticker(`BLADE CHECK ・ ${esc(b.name)} ・ ${esc(b.code || '')} ・ ${esc(p.name)} 的出賽陀螺 ・ `)}
   </div>`;
 }
 function launchBey(p, i, slot) {
   const b = p.deck[slot];
   return `<div class="in-scene st-launch bz side-${i ? 'b' : 'x'}">
-    <div class="ln-lines"></div>
+    <div class="ln-lines"></div>${beyDeco()}
     <div class="bz-ln-bey"><div class="bz-ln-trail"></div><div class="bz-shake">${b.imgHtml}</div></div>
     ${owner(p, i)}
     <div class="bz-ln-text">
@@ -330,7 +339,7 @@ function launchBey(p, i, slot) {
 function cardBey(p, i, slot) {
   const b = p.deck[slot];
   return `<div class="in-scene st-card bz side-${i ? 'b' : 'x'}">
-    <div class="cd-bg"></div>
+    <div class="cd-bg"></div>${beyDeco()}
     ${owner(p, i)}
     <div class="cd-card bey-card flip">
       <div class="cd-face cd-front">
