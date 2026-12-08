@@ -338,10 +338,11 @@ span.fin { padding: 2px 8px; border-radius: 6px; font-size: 0.8rem; font-weight:
 /* ---------- 共用：頂部按鈕、同步狀態、提示、載入 ---------- */
 .tb-btn { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; font-size: 1.2rem; flex: none; }
 .tb-btn:active { background: var(--card); }
-.sync-dot { font-size: 0.72rem; padding: 3px 9px; border-radius: 99px; flex: none; font-weight: 700; }
+.sync-dot { font-size: 0.8rem; padding: 5px 12px; border-radius: 99px; flex: none; font-weight: 700; border: 1px solid currentColor; text-decoration: none; cursor: pointer; transition: filter 0.15s; }
+.sync-dot:hover { filter: brightness(1.25); }
 .sync-dot.on { background: rgba(47, 208, 138, 0.15); color: var(--ok); }
 .sync-dot.off { background: rgba(255, 176, 32, 0.15); color: var(--accent2); }
-.sync-dot.local { background: var(--card2); color: var(--muted); }
+.sync-dot.local { background: rgba(255, 122, 26, 0.15); color: var(--accent); }
 .toast {
   position: fixed; left: 50%; bottom: calc(20px + var(--safe-bottom)); transform: translate(-50%, 20px);
   background: #26314d; color: var(--text); border: 1px solid var(--line); padding: 10px 16px; border-radius: 12px;
@@ -488,7 +489,7 @@ body.modal-open { overflow: hidden; }
 .player-list .join-btn { margin-left: auto; min-height: 34px; padding: 4px 10px; font-size: 0.82rem; }
 
 /* ---------- 陀螺 ---------- */
-.home-nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0 4px; }
+.home-nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin: 12px 0 4px; }
 .home-nav .btn { padding-inline: 6px; font-size: 0.92rem; }
 .tiny { font-size: 0.7rem; }
 .bey-img {
@@ -890,3 +891,6 @@ body.is-live { background: #070b16; }
   .lv-grid { grid-template-columns: 1fr; }
   .live-head { padding-inline: 16px; }
 }
+
+.ok-text { color: #4ade80; }
+.err-text { color: #f87171; }

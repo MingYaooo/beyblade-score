@@ -433,6 +433,12 @@ export async function regenerateInvite() {
   await cloud.updateClub(CLUB_ID, { inviteCode: randomCode() });
 }
 
+/** 手機攝影機的轉送伺服器（TURN）：存在社團文件，只有成員讀得到 */
+export const turnConfig = () => state.club?.turn || null;
+export async function saveTurn(turn) {
+  await cloud.updateClub(CLUB_ID, { turn: turn || null });
+}
+
 // ---------- 讀取 ----------
 export const listTournaments = () => [...state.tournaments.values()].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 export const getTournament = (id) => (state.tournaments.has(id) ? structuredClone(state.tournaments.get(id)) : null);

@@ -356,9 +356,9 @@ function syncDot() {
   if (!st.configured) return '';
   if (st.mode === 'cloud') {
     const off = st.offline;
-    return `<a class="sync-dot ${off ? 'off' : 'on'}" href="#/settings" title="${off ? '離線中，連線後自動同步' : '已同步到雲端'}">${off ? '離線' : '雲端'}</a>`;
+    return `<a class="sync-dot ${off ? 'off' : 'on'}" href="#/settings" title="${off ? '離線中，連線後自動同步' : '已同步到雲端'}">● ${off ? '離線' : '雲端'} ›</a>`;
   }
-  return `<a class="sync-dot local" href="#/settings" title="本機模式">本機</a>`;
+  return `<a class="sync-dot local" href="#/settings" title="目前資料只存在這台裝置，按這裡登入雲端">☁ 登入 ›</a>`;
 }
 
 function topbar(title, { back, sub, right = '' } = {}) {
@@ -412,7 +412,8 @@ function route() {
     if (parts[0] === 'new') return S.isAdmin() ? renderCreate(new URLSearchParams(query || '')) : renderHome();
     if (parts[0] === 'players') return parts[1] ? renderPlayer(parts[1]) : renderRoster();
     if (parts[0] === 'beys') return renderBeys();
-    if (parts[0] === 'settings') return renderSettings();
+    if (parts[0] === 'settings') return renderSettings('sync');
+    if (parts[0] === 'club') return renderSettings('club');
     if (parts[0] === 't' && parts[1]) {
       const t = S.getTournament(parts[1]);
       if (!t) return renderMissing();
@@ -516,7 +517,7 @@ function renderClubSetup(invite) {
         try {
           const r = await S.createClub(name);
           toast(`社團已建立${r.moved ? `，已搬移 ${r.moved} 筆資料` : ''}`, 4000);
-          go('/settings');
+          go('/club');
         } catch (err) {
           toast(err.message, 6000);
           el.disabled = false;
@@ -628,7 +629,8 @@ function renderHome() {
       <div class="home-nav">
         <a class="btn" href="#/players">👥 玩家名冊</a>
         <a class="btn" href="#/beys">🌀 陀螺圖鑑</a>
-        <a class="btn" href="#/settings">☁ 同步備份</a>
+        ${st.mode === 'cloud' && st.me ? '<a class="btn" href="#/club">🏠 社團</a>' : ''}
+        <a class="btn" href="#/settings">☁ 同步與備份</a>
       </div>
       <h2 class="section-title">我的比賽</h2>
       ${cards || '<div class="empty">還沒有比賽，按上面的按鈕建立第一場吧！</div>'}
@@ -3056,7 +3058,28 @@ function renderLive(t, params = new URLSearchParams()) {
 }
 
 // ---------- 同步與備份 ----------
-function renderSettings() {
+/** 設定頁：手機攝影機的轉送伺服器（讓手機和電腦在不同網路也能連線） */
+function turnCard() {
+  const t = S.turnConfig() || {};
+  return `<section class="card"><label class="label">手機攝影機：不同網路連線</label>
+    <p class="muted small">手機和電腦在<b>同一個 Wi-Fi</b> 時不用設定。要讓手機用行動網路（4G/5G）也能連，需要填一組「轉送伺服器（TURN）」帳號，影像會經由它轉傳。</p>
+    <p class="muted small">免費申請：<a class="link" href="https://www.expressturn.com/" target="_blank" rel="noopener">ExpressTURN</a>（每月 1TB 免費）。登入後在後台可以看到伺服器網址、帳號、密碼，照著填進來。</p>
+    <div class="stack">
+      <input type="text" data-turn="url" placeholder="伺服器網址，例如 turn:relay1.expressturn.com:3478" value="${esc(t.url || '')}" autocomplete="off">
+      <input type="text" data-turn="username" placeholder="帳號（Username）" value="${esc(t.username || '')}" autocomplete="off">
+      <input type="password" data-turn="credential" placeholder="密碼（Password / Credential）" value="${esc(t.credential || '')}" autocomplete="new-password">
+      <div class="row2"><button class="btn" data-action="testTurn">測試</button><button class="btn primary" data-action="saveTurn">儲存</button></div>
+      <p class="muted small" data-turn-result>${t.url ? '● 已設定，手機可以用不同網路連線' : '○ 尚未設定：只能在同一個網路下連線'}</p>
+      <p class="muted tiny">帳密只存在社團資料裡，只有社團成員讀得到。網址清空後按儲存，就會取消設定。</p>
+    </div>
+  </section>`;
+}
+const readTurnForm = () => {
+  const v = (k) => document.querySelector(`[data-turn="${k}"]`)?.value.trim() || '';
+  return { url: v('url'), username: v('username'), credential: v('credential') };
+};
+
+function renderSettings(page = 'sync') {
   const st = S.status();
   let cloudCard;
   if (!st.configured) {
@@ -3110,10 +3133,10 @@ function renderSettings() {
         </li>`;
       })
       .join('');
-    clubCard = `<section class="card"><label class="label">社團：${esc(st.club?.name || '')}</label>
+    clubCard = `<section class="card">
       ${
         admin
-          ? `<p class="muted small">把邀請連結傳給朋友，或讓他用手機掃 QR Code。對方用 Google 帳號登入後就會加入社團。</p>
+          ? `<label class="label">邀請朋友加入</label><p class="muted small">把邀請連結傳給朋友，或讓他用手機掃 QR Code。對方用 Google 帳號登入後就會加入社團。</p>
         <div class="invite-box">
           <div class="qr" data-qr></div>
           <input type="text" readonly value="${esc(S.inviteLink())}" data-invite>
@@ -3121,18 +3144,21 @@ function renderSettings() {
           <div class="row2"><button class="btn small" data-action="renameClub">修改社團名稱</button><button class="btn small" data-action="newInvite">重新產生連結</button></div>
           <p class="muted tiny">重新產生後，舊的邀請連結就不能再用來加入（已加入的人不受影響）。</p>
         </div>`
-          : `<p class="muted small">你是社團成員：可以管理自己的資料和陀螺盒，查看所有比賽。比賽和比分由管理者記錄。</p>`
+          : `<label class="label">我的身分</label><p class="muted small">你是社團成員：可以管理自己的資料和陀螺盒，查看所有比賽。比賽和比分由管理者記錄。</p>`
       }
-      <h3 class="section-title">成員（${S.listMembers().length}）</h3>
+    </section>
+    <section class="card"><label class="label">成員（${S.listMembers().length}）</label>
       <ul class="member-list">${memberRows}</ul>
       ${admin ? '' : '<button class="btn block danger" data-action="leave">離開社團</button>'}
     </section>`;
   }
-  mount(
-    `${topbar(inClub ? '社團與設定' : '同步與備份', { back: '/' })}
-    <main class="page">
-      ${st.error ? `<div class="notice error-box">${esc(st.error)}</div>` : ''}
-      ${clubCard}
+  // 社團頁：邀請、成員、攝影機連線；同步與備份頁：帳號、上傳、備份、清除
+  if (page === 'club' && !inClub) return go('/settings');
+  const isClub = page === 'club';
+  const errBox = st.error ? `<div class="notice error-box">${esc(st.error)}</div>` : '';
+  const body = isClub
+    ? `${errBox}${clubCard}${admin ? turnCard() : ''}`
+    : `${errBox}
       <section class="card"><label class="label">帳號</label>${cloudCard}</section>
       ${
         pending
@@ -3159,9 +3185,35 @@ function renderSettings() {
       </section>`
           : ''
       }
-      <p class="muted tiny center">陀螺資料來源：<a class="link" href="${C.SOURCE_URL}" target="_blank" rel="noopener">${C.SOURCE_NAME}</a>（經站長同意）</p>
-    </main>`,
+      <p class="muted tiny center">陀螺資料來源：<a class="link" href="${C.SOURCE_URL}" target="_blank" rel="noopener">${C.SOURCE_NAME}</a>（經站長同意）</p>`;
+  mount(
+    `${topbar(isClub ? `社團：${st.club?.name || ''}` : '同步與備份', { back: '/' })}
+    <main class="page">${body}</main>`,
     {
+      saveTurn: async () => {
+        const turn = readTurnForm();
+        try {
+          await S.saveTurn(turn.url ? turn : null);
+          toast(turn.url ? '已儲存轉送伺服器' : '已清除轉送伺服器');
+        } catch (err) {
+          toast('儲存失敗：' + err.message);
+        }
+      },
+      testTurn: async () => {
+        const turn = readTurnForm();
+        if (!turn.url) return toast('請先填寫伺服器網址');
+        const out = document.querySelector('[data-turn-result]');
+        out.textContent = '測試中…（最多 8 秒）';
+        out.className = 'muted small';
+        try {
+          const ok = await CAM.testTurn(turn);
+          out.textContent = ok ? '✅ 可以使用：不同網路也能連線' : '❌ 連不上：請檢查網址、帳號和密碼';
+          out.className = `small ${ok ? 'ok-text' : 'err-text'}`;
+        } catch (err) {
+          out.textContent = '❌ ' + err.message;
+          out.className = 'small err-text';
+        }
+      },
       signin: () => S.signIn(),
       signout: async () => {
         if (!(await askConfirm('確定要登出？登出後這台裝置會切換成本機模式。', { ok: '登出' }))) return;
@@ -3282,7 +3334,7 @@ function renderSettings() {
       },
     },
   );
-  if (inClub && admin) drawInviteQr();
+  if (isClub && admin) drawInviteQr();
 }
 
 /** QR Code（第一次用到時才載入產生 QR 的小程式庫）：畫在 root 裡的 selector 元素 */

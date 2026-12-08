@@ -1,6 +1,6 @@
 // 網路優先：有網路就拿最新版，沒網路才用快取（讓比賽現場收訊不好也能開）
 // Firebase 程式庫（www.gstatic.com）也一併快取，離線時仍能開啟並使用本機暫存資料
-const CACHE = 'beyblade-score-v2';
+const CACHE = 'beyblade-score-v3';
 const CDN = 'https://www.gstatic.com';
 
 self.addEventListener('install', () => self.skipWaiting());

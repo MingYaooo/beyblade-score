@@ -6,9 +6,66 @@
 
 import * as S from './store.js';
 
-const ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+const STUN = { urls: 'stun:stun.l.google.com:19302' };
 
-/** 等 ICE 候選位址收集完（同網路通常很快），最多等 3 秒 */
+/**
+ * 連線設定：STUN（同網路／一般家用網路）＋ 社團設定的 TURN 轉送伺服器（不同網路、行動網路）
+ * turn = { url, username, credential }
+ *   url 是 turn:/turns: 開頭 → 固定帳密（可用逗號分隔多個網址）
+ *   url 是 https: 開頭 → 向該網址取得 ICE 伺服器清單（例如 Metered 的 credentials API）
+ */
+export async function iceServersFrom(turn) {
+  const list = [STUN];
+  const url = (turn?.url || '').trim();
+  if (!url) return list;
+  if (/^https:/i.test(url)) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`取得轉送伺服器失敗（${res.status}）`);
+    const data = await res.json();
+    const arr = Array.isArray(data) ? data : data.iceServers || [];
+    return list.concat(arr);
+  }
+  const urls = url.split(/[\s,]+/).filter(Boolean);
+  return list.concat([{ urls, username: turn.username || '', credential: turn.credential || '' }]);
+}
+
+async function iceConfig() {
+  try {
+    return { iceServers: await iceServersFrom(S.turnConfig()) };
+  } catch (err) {
+    console.warn(err);
+    return { iceServers: [STUN] };
+  }
+}
+
+/**
+ * 測試轉送伺服器：只用 TURN 收集位址，拿到 relay 位址就代表帳密和網址都正確
+ * 回傳 true / false
+ */
+export async function testTurn(turn) {
+  const servers = (await iceServersFrom(turn)).filter((s) => s !== STUN);
+  if (!servers.length) return false;
+  const pc = new RTCPeerConnection({ iceServers: servers, iceTransportPolicy: 'relay' });
+  pc.createDataChannel('t');
+  return new Promise((resolve) => {
+    let ok = false;
+    const finish = () => {
+      pc.close();
+      resolve(ok);
+    };
+    pc.onicecandidate = (e) => {
+      if (e.candidate && / typ relay/.test(e.candidate.candidate)) {
+        ok = true;
+        finish();
+      }
+      if (!e.candidate) finish();
+    };
+    setTimeout(finish, 8000);
+    pc.createOffer().then((o) => pc.setLocalDescription(o));
+  });
+}
+
+/** 等 ICE 候選位址收集完（同網路通常很快；有 TURN 時多等一下），最多等 5 秒 */
 function waitIce(pc) {
   if (pc.iceGatheringState === 'complete') return Promise.resolve();
   return new Promise((resolve) => {
@@ -18,7 +75,7 @@ function waitIce(pc) {
     };
     const check = () => pc.iceGatheringState === 'complete' && done();
     pc.addEventListener('icegatheringstatechange', check);
-    setTimeout(done, 3000);
+    setTimeout(done, 5000);
   });
 }
 
@@ -46,7 +103,7 @@ export async function hostSession({ onStream, onState }) {
     handledOffer = doc.offer;
     // 手機（重新）連線：建立新的連線
     pc?.close();
-    pc = new RTCPeerConnection(ICE);
+    pc = new RTCPeerConnection(await iceConfig());
     pc.ontrack = (e) => onStream?.(e.streams[0]);
     pc.onconnectionstatechange = () => onState?.(pc.connectionState, stateText(pc.connectionState));
     try {
@@ -97,7 +154,7 @@ export async function cameraSession(id, { onState, video }) {
   async function connect() {
     pc?.close();
     answered = null;
-    pc = new RTCPeerConnection(ICE);
+    pc = new RTCPeerConnection(await iceConfig());
     stream.getTracks().forEach((t) => pc.addTrack(t, stream));
     pc.onconnectionstatechange = () => onState?.(pc.connectionState, stateText(pc.connectionState));
     await pc.setLocalDescription(await pc.createOffer());
