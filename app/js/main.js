@@ -8,6 +8,9 @@ import { playIntro } from './intro.js';
 import * as BGM from './bgm.js';
 import * as CAM from './cam.js';
 
+/** 版本號：用來確認手機是否拿到最新版（每次更新手機攝影相關程式時改一下） */
+const APP_VERSION = '2026.12.08-2';
+
 
 const app = document.getElementById('app');
 const BYE = T.BYE;
@@ -2939,6 +2942,7 @@ function renderCamPhone(id) {
         <button class="btn danger" data-action="stop">結束</button>
       </div>
       <p class="cam-tip">請保持這個畫面開著、螢幕不要關閉。建議接電源、用腳架固定。</p>
+      <p class="muted tiny center">版本 ${APP_VERSION}</p>
     </div>`,
     {
       flip: async () => {

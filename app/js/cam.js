@@ -78,6 +78,16 @@ async function iceConfig() {
   }
 }
 
+/** 建立連線物件；萬一設定被瀏覽器拒絕，改用只有 STUN 的設定（同網路仍可連） */
+async function newPeer() {
+  try {
+    return new RTCPeerConnection(await iceConfig());
+  } catch (err) {
+    console.warn('轉送伺服器設定不被接受，改用基本設定', err);
+    return new RTCPeerConnection({ iceServers: [STUN] });
+  }
+}
+
 /**
  * 測試轉送伺服器：只用 TURN 收集位址，拿到 relay 位址就代表帳密和網址都正確
  * 回傳 true / false
@@ -144,7 +154,7 @@ export async function hostSession({ onStream, onState }) {
     handledOffer = doc.offer;
     // 手機（重新）連線：建立新的連線
     pc?.close();
-    pc = new RTCPeerConnection(await iceConfig());
+    pc = await newPeer();
     pc.ontrack = (e) => onStream?.(e.streams[0]);
     pc.onconnectionstatechange = () => onState?.(pc.connectionState, stateText(pc.connectionState));
     try {
@@ -195,7 +205,7 @@ export async function cameraSession(id, { onState, video }) {
   async function connect() {
     pc?.close();
     answered = null;
-    pc = new RTCPeerConnection(await iceConfig());
+    pc = await newPeer();
     stream.getTracks().forEach((t) => pc.addTrack(t, stream));
     pc.onconnectionstatechange = () => onState?.(pc.connectionState, stateText(pc.connectionState));
     await pc.setLocalDescription(await pc.createOffer());

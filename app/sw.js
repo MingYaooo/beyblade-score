@@ -1,6 +1,6 @@
 // 網路優先：有網路就拿最新版，沒網路才用快取（讓比賽現場收訊不好也能開）
 // Firebase 程式庫（www.gstatic.com）也一併快取，離線時仍能開啟並使用本機暫存資料
-const CACHE = 'beyblade-score-v3';
+const CACHE = 'beyblade-score-v4';
 const CDN = 'https://www.gstatic.com';
 
 self.addEventListener('install', () => self.skipWaiting());
@@ -20,8 +20,9 @@ self.addEventListener('fetch', (e) => {
   const sameOrigin = url.origin === self.location.origin;
   const firebaseLib = url.origin === CDN && url.pathname.startsWith('/firebasejs/');
   if (!sameOrigin && !firebaseLib) return;
+  // 自己網站的檔案一律向伺服器確認是否有新版（不用瀏覽器的 HTTP 快取，避免拿到舊程式）
   e.respondWith(
-    fetch(req)
+    fetch(sameOrigin ? req.url : req, sameOrigin ? { cache: 'no-cache', credentials: 'same-origin' } : undefined)
       .then((res) => {
         if (res.ok) {
           const copy = res.clone();
