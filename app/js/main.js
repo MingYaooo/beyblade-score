@@ -1463,7 +1463,7 @@ function deckSlotsHtml(deck, { size = 'bey-sm', now = -1 } = {}) {
   return `<div class="deck-slots">${[0, 1, 2]
     .map((i) => {
       const b = deck?.[i];
-      const cls = `deck-slot ${b ? '' : 'empty'} ${i === now ? 'now' : ''}`;
+      const cls = `deck-slot ${b ? '' : 'slot-empty'} ${i === now ? 'now' : ''}`;
       return `<span class="${cls}" title="${b ? esc(b.entry?.name || '') : ''}">${b ? beyImg(b.entry, size, b.photo) : `<span class="bey-img ${size}"></span>`}<span class="slot-no">${i + 1}</span></span>`;
     })
     .join('')}</div>`;
@@ -1567,9 +1567,13 @@ async function editDeckFlow(t, pid) {
 }
 
 /** 比賽頁上方：出賽牌組（每位玩家一列） */
+/** 開啟大螢幕（記分、出場介紹、攝影機） */
+const liveBtn = (t) =>
+  `<a class="btn block live-btn" href="#/t/${t.id}/live">📺 開啟大螢幕<small>記分・出場介紹・手機攝影機</small></a>`;
+
 function deckPanel(t, st) {
   const decks = S.decksOf(t.id);
-  if (st.finished && !decks.length) return '';
+  if (st.finished && !decks.length) return liveBtn(t);
   const mine = new Set(myPids(t));
   const seeds = [...t.players].sort((a, b) => a.seed - b.seed);
   const rows = seeds
@@ -1594,9 +1598,10 @@ function deckPanel(t, st) {
     <div class="dp-head"><b>🌀 出賽牌組</b><span class="muted small">每人帶 3 顆，每局用哪一顆在記分時點選</span></div>
     <ul class="dp-list">${rows}</ul>
     <div class="dp-foot muted small">
-      <span>對手看不到「未公開」的牌組；開始記分或播出場介紹時自動公開。${S.isAdmin() ? '到右上角 📺 大螢幕，在對戰卡片按「▶ 出場介紹」播動畫。' : ''}</span>
+      <span>對手看不到「未公開」的牌組；開始記分或播出場介紹時自動公開。${S.isAdmin() ? '到下面的 📺 大螢幕，在對戰卡片按「▶ 出場介紹」播動畫。' : ''}</span>
       ${S.isAdmin() && hidden ? `<button class="btn small" data-action="revealAll">全部公開</button>` : ''}
     </div>
+    ${liveBtn(t)}
   </section>`;
 }
 
@@ -2364,7 +2369,7 @@ function renderTournament(t, tab) {
   };
   mount(
     `${topbar(t.name, { back: '/', sub: settingsLine(t) })}
-    <nav class="tabs">${tabs.map(([k, l]) => `<a href="#/t/${t.id}/${k}" class="${tab === k || (k === 'matches' && !['ranking', 'info'].includes(tab)) ? 'on' : ''}">${l}</a>`).join('')}<a href="#/t/${t.id}/live" class="tab-live" title="大螢幕模式">📺 大螢幕</a></nav>
+    <nav class="tabs">${tabs.map(([k, l]) => `<a href="#/t/${t.id}/${k}" class="${tab === k || (k === 'matches' && !['ranking', 'info'].includes(tab)) ? 'on' : ''}">${l}</a>`).join('')}</nav>
     <main class="page">${body}</main>`,
     {
       '@change': async (el) => {
@@ -2712,7 +2717,11 @@ function liveMatchCard(t, m, hot) {
   const status = r ? `<span class="tag tag-done">${esc(nameOf(t, r.winner))} 獲勝</span>` : m.live ? '<span class="tag tag-live">● 進行中</span>' : '<span class="tag">等待開始</span>';
   return `<div class="lv-card ${hot ? 'hot' : ''} ${r ? 'done' : ''} ${S.isAdmin() && m.status === 'ready' && liveScoring === m.id ? 'scoring' : ''}">
     <div class="lv-top"><span>${esc(T.matchLabel(m))}</span><span class="muted">先到 ${m.target} 分</span></div>
-    <div class="lv-vs">${side(m.p1, s1, r && r.winner === m.p1)}<div class="lv-mid">VS</div>${side(m.p2, s2, r && r.winner === m.p2)}</div>
+    <div class="lv-vs">${side(m.p1, s1, r && r.winner === m.p1)}<div class="lv-mid">VS${
+      S.isAdmin() && S.status().mode === 'cloud' && m.status === 'ready'
+        ? `<button class="lv-cam-btn ${camStream ? 'on' : ''}" data-action="camOpen" title="手機攝影機">📹<small>${camStream ? '攝影機' : '手機攝影'}</small></button>`
+        : ''
+    }</div>${side(m.p2, s2, r && r.winner === m.p2)}</div>
     <div class="lv-foot">${status}${lastEvent(t, m)}${
       S.isAdmin() && m.status === 'ready'
         ? `<span class="lv-actions"><button class="lv-intro ghost" data-action="lvToggle" data-mid="${m.id}">${liveScoring === m.id ? '收起記分' : '✎ 記分'}</button><button class="lv-intro" data-action="intro" data-mid="${m.id}">▶ 出場介紹</button></span>`
@@ -3054,7 +3063,6 @@ function renderLive(t, params = new URLSearchParams()) {
         <a class="live-exit" href="#/t/${t.id}" title="離開大螢幕模式">‹</a>
         <div class="live-title"><h1>${esc(t.name)}</h1><small>${esc(settingsLine(t))}・${esc(stage)}</small></div>
         <span class="live-sync ${stt.mode === 'cloud' && !stt.offline ? 'on' : ''}">${syncText}</span>
-        ${S.isAdmin() && stt.mode === 'cloud' ? `<button class="live-fs ${camStream ? 'on' : ''}" data-action="camOpen" title="手機攝影機">📹</button>` : ''}
         <button class="live-fs" data-action="fullscreen" title="全螢幕">⛶</button>
       </header>
       <div class="live-body">

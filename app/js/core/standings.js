@@ -43,9 +43,10 @@ export function computeStats(players, matches, { countByes = true } = {}) {
 /**
  * 瑞士制：勝場 → Buchholz（對手勝場總和）→ 淨勝分 → 直接對戰 → 種子
  * 積分循環：勝場 → 淨勝分 → 總得分 → 直接對戰 → 種子
+ * 積分循環的輪空是一開始就排好的（每人剛好一次），不算勝場，否則還沒打就會顯示 1-0
  */
 export function computeStandings(players, matches, format) {
-  const rows = computeStats(players, matches, { countByes: true });
+  const rows = computeStats(players, matches, { countByes: format !== 'roundrobin' });
   for (const r of rows.values()) r.buchholz = r.opps.reduce((s, o) => s + rows.get(o).wins, 0);
   const crit = format === 'swiss' ? ['wins', 'buchholz', 'diff'] : ['wins', 'diff', 'pf'];
   const list = [...rows.values()].sort((a, b) => {

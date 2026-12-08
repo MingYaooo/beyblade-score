@@ -158,7 +158,6 @@ input:focus, textarea:focus { border-color: var(--accent); }
   display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
   background: var(--bg); border-bottom: 1px solid var(--line);
 }
-.tabs a.tab-live { color: var(--accent); }
 .tabs a { text-align: center; padding: 12px 0; color: var(--muted); font-weight: 600; border-bottom: 3px solid transparent; }
 .tabs a.on { color: var(--text); border-bottom-color: var(--accent); }
 
@@ -709,7 +708,7 @@ body.intro-open { overflow: hidden; }
 .deck-slot.ace .bey-img { box-shadow: 0 0 0 2px var(--accent2); }
 .deck-slot .slot-no { position: absolute; top: -4px; left: -4px; font-size: 0.62rem; font-weight: 800; background: var(--card2); border-radius: 99px; padding: 0 5px; }
 .deck-slot.ace .slot-no { background: var(--accent2); color: #1b0d00; }
-.deck-slot.empty .bey-img { background: var(--bg2); box-shadow: inset 0 0 0 2px var(--line); }
+.deck-slot.slot-empty .bey-img { background: var(--bg2); box-shadow: inset 0 0 0 2px var(--line); }
 .deck-slot.now .bey-img { box-shadow: 0 0 0 3px var(--accent), 0 0 12px rgba(255, 122, 26, 0.7); }
 .deck-status { font-size: 0.75rem; padding: 2px 8px; border-radius: 99px; background: var(--card2); color: var(--muted); white-space: nowrap; }
 .deck-status.open { background: rgba(47, 208, 138, 0.15); color: var(--ok); }
@@ -857,7 +856,15 @@ body.is-live { background: #070b16; }
 .lv-card.hot { border-color: var(--accent); box-shadow: 0 0 30px rgba(255, 122, 26, 0.25); }
 .lv-top { display: flex; justify-content: space-between; color: var(--accent2); font-weight: 700; margin-bottom: 8px; }
 .lv-vs { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; }
-.lv-mid { color: var(--muted); font-weight: 800; }
+.lv-mid { color: var(--muted); font-weight: 800; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.lv-cam-btn {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 14px; border-radius: 14px; cursor: pointer;
+  background: var(--card2); border: 1px solid var(--line); color: var(--text); font-size: 1.6rem; line-height: 1;
+}
+.lv-cam-btn small { font-size: 0.72rem; color: var(--muted); font-weight: 600; }
+.lv-cam-btn:hover { border-color: var(--accent); }
+.lv-cam-btn.on { border-color: var(--ok); box-shadow: 0 0 0 1px var(--ok); }
+.lv-cam-btn.on small { color: var(--ok); }
 .lv-side { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; min-width: 0; }
 .lv-side.win .lv-name { color: var(--accent2); }
 .lv-side.win .lv-score { color: var(--accent2); }
@@ -952,3 +959,6 @@ body.is-live { background: #070b16; }
 .tile-ic { font-size: 2.1rem; line-height: 1; height: 44px; display: grid; place-items: center; }
 .tile.primary { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #1b0d00; border: 0; }
 .tile.primary .tile-ic { font-size: 2.6rem; font-weight: 400; }
+
+.live-btn { margin-top: 12px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px; border-color: rgba(255, 122, 26, 0.5); color: var(--accent); font-weight: 800; font-size: 1.05rem; }
+.live-btn small { color: var(--muted); font-weight: 500; font-size: 0.78rem; }

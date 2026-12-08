@@ -328,7 +328,7 @@ export function getState(t) {
   }
 
   const liveElim = !league ? elimPlacement(main, { lossLimit: t.format === 'double' ? 2 : 1 }) : null;
-  const stats = computeStats(t.players, matches, { countByes: league });
+  const stats = computeStats(t.players, matches, { countByes: t.format === 'swiss' });
 
   return {
     matches,

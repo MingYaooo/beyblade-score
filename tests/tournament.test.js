@@ -246,3 +246,10 @@ test('比分不能相同', () => {
   const m = T.getState(t).matches[0];
   assert.throws(() => T.recordResult(t, m.id, { score1: 3, score2: 3 }));
 });
+
+test('積分循環：奇數人數的輪空不算勝場（還沒打時大家都是 0-0）', () => {
+  const t = T.createTournament({ name: 'rr3', playerNames: ['A', 'B', 'C'], format: 'roundrobin', settings: {} });
+  const st = T.getState(t);
+  for (const r of st.standings) assert.equal(r.wins, 0);
+  for (const s of st.stats.values()) assert.equal(s.wins, 0);
+});
