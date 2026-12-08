@@ -2704,6 +2704,9 @@ function lastEvent(t, m) {
   return `<span class="ev">${esc(who)} <span class="fin fin-${b.type}">${FINISHES[b.type].name} +${FINISHES[b.type].points}</span></span>`;
 }
 
+/** 這場對戰兩位選手是否交換了 X Side／B Side（預設：先列的選手在左邊 X Side） */
+const isSwapped = (t, m) => !!t.sides?.[m.id];
+
 function liveMatchCard(t, m, hot) {
   const r = m.result;
   const [s1, s2] = r ? [r.score1, r.score2] : m.live ? scoreFromBattles(m.live.battles) : [0, 0];
@@ -2717,15 +2720,20 @@ function liveMatchCard(t, m, hot) {
     const usedRef = lastB ? (id === m.p1 ? lastB.b1 : lastB.b2) : null;
     return `<div class="lv-deck">${deck.map((b) => `<span class="${!r && b.ref === usedRef ? 'now' : ''}">${beyImg(b.entry, '', b.photo)}</span>`).join('')}</div>`;
   };
-  const side = (id, sc, win) => `<div class="lv-side ${win ? 'win' : ''}">${playerAvatar(t, id, 'av-live')}<div class="lv-name">${esc(nameOf(t, id))}</div><div class="lv-score">${sc}</div>${deckRow(id)}</div>`;
+  const side = (id, sc, win, tag) => `<div class="lv-side ${win ? 'win' : ''}"><div class="lv-sidetag ${tag[0].toLowerCase()}">${tag}</div>${playerAvatar(t, id, 'av-live')}<div class="lv-name">${esc(nameOf(t, id))}</div><div class="lv-score">${sc}</div>${deckRow(id)}</div>`;
+  const sw = isSwapped(t, m);
+  const left = sw ? side(m.p2, s2, r && r.winner === m.p2, 'X SIDE') : side(m.p1, s1, r && r.winner === m.p1, 'X SIDE');
+  const right = sw ? side(m.p1, s1, r && r.winner === m.p1, 'B SIDE') : side(m.p2, s2, r && r.winner === m.p2, 'B SIDE');
   const status = r ? `<span class="tag tag-done">${esc(nameOf(t, r.winner))} 獲勝</span>` : m.live ? '<span class="tag tag-live">● 進行中</span>' : '<span class="tag">等待開始</span>';
   return `<div class="lv-card ${hot ? 'hot' : ''} ${r ? 'done' : ''} ${S.isAdmin() && m.status === 'ready' && liveScoring === m.id ? 'scoring' : ''}">
     <div class="lv-top"><span>${esc(T.matchLabel(m))}</span><span class="muted">先到 ${m.target} 分</span></div>
-    <div class="lv-vs">${side(m.p1, s1, r && r.winner === m.p1)}<div class="lv-mid">VS${
+    <div class="lv-vs">${left}<div class="lv-mid">${
+      S.isAdmin() && m.status === 'ready' ? `<button class="lv-swap" data-action="lvSwap" data-mid="${m.id}" title="兩位選手交換 X Side／B Side">⇄ 換邊</button>` : ''
+    }VS${
       S.isAdmin() && S.status().mode === 'cloud' && m.status === 'ready'
         ? `<button class="lv-cam-btn ${camStream ? 'on' : ''}" data-action="camOpen" title="手機攝影機">📹<small>${camStream ? '攝影機' : '手機攝影'}</small></button>`
         : ''
-    }</div>${side(m.p2, s2, r && r.winner === m.p2)}</div>
+    }</div>${right}</div>
     <div class="lv-foot">${status}${lastEvent(t, m)}${
       S.isAdmin() && m.status === 'ready'
         ? `<span class="lv-actions"><button class="lv-intro ghost" data-action="lvToggle" data-mid="${m.id}">${liveScoring === m.id ? '收起記分' : '✎ 記分'}</button><button class="lv-intro" data-action="intro" data-mid="${m.id}">▶ 出場介紹</button></span>`
@@ -2755,14 +2763,17 @@ function liveScorePanel(t, m, battles) {
       }
       <div class="lsp-fins">${FINISH_ORDER.map((k) => `<button class="fin-btn fin-${k}" data-action="lvFinish" data-mid="${m.id}" data-side="${side}" data-type="${k}"><b>${FINISHES[k].name}</b><span>+${FINISHES[k].points}</span></button>`).join('')}</div>
     </div>`;
+  const sw = isSwapped(t, m);
+  const sideA = sideHtml(1, deck1, sel.s1, usage.used1);
+  const sideB = sideHtml(2, deck2, sel.s2, usage.used2);
   return `<div class="lv-score-panel">
-    ${sideHtml(1, deck1, sel.s1, usage.used1)}
+    ${sw ? sideB : sideA}
     <div class="lsp-mid">
       <div class="muted small">第 ${battles.filter((x) => x.side !== 0).length + 1} 局<br>點<b>獲勝方</b>的終結方式</div>
       <button class="btn" data-action="lvDraw" data-mid="${m.id}">平手・重打</button>
       <button class="btn" data-action="lvUndo" data-mid="${m.id}" ${battles.length ? '' : 'disabled'}>↶ 復原</button>
     </div>
-    ${sideHtml(2, deck2, sel.s2, usage.used2)}
+    ${sw ? sideA : sideB}
   </div>`;
 }
 
@@ -2872,17 +2883,21 @@ function overlayOf(t, st) {
   const n2 = nameOf(t, m.p2);
   const event = last ? (last.side === 0 ? '平手・重打' : `${last.side === 1 ? n1 : n2} ${FINISHES[last.type].name} +${FINISHES[last.type].points}`) : '';
   const decided = battles.filter((x) => x.side !== 0).length;
+  const b1 = sel && deck1 ? deck1[sel.s1]?.entry?.name : '';
+  const b2 = sel && deck2 ? deck2[sel.s2]?.entry?.name : '';
+  // 比分條：左邊 X Side、右邊 B Side（換邊時跟著換）
+  const sw = isSwapped(t, m);
   return {
     title: t.name,
     matchLabel: T.matchLabel(m),
-    n1,
-    n2,
-    s1,
-    s2,
+    n1: sw ? n2 : n1,
+    n2: sw ? n1 : n2,
+    s1: sw ? s2 : s1,
+    s2: sw ? s1 : s2,
     target: m.target,
     round: m.result ? `${T.matchLabel(m)}・比賽結束` : `${T.matchLabel(m)}・第 ${decided + 1} 局`,
-    b1: sel && deck1 ? deck1[sel.s1]?.entry?.name : '',
-    b2: sel && deck2 ? deck2[sel.s2]?.entry?.name : '',
+    b1: sw ? b2 : b1,
+    b2: sw ? b1 : b2,
     event,
     eventAt: m.result?.at || m.live?.at || 0,
   };
@@ -3203,6 +3218,13 @@ function renderLive(t, params = new URLSearchParams()) {
         if (camRec && !(await askConfirm('正在錄影，確定要中斷攝影機？錄到一半的影片會先存檔。', { ok: '中斷' }))) return;
         if (camRec) await toggleRecording(t);
         closeCamHost();
+        route();
+      },
+      lvSwap: (el) => {
+        const mid = el.dataset.mid;
+        t.sides = { ...(t.sides || {}), [mid]: !t.sides?.[mid] };
+        if (!t.sides[mid]) delete t.sides[mid];
+        S.saveTournament(t);
         route();
       },
       lvToggle: (el) => {

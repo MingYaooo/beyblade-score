@@ -989,3 +989,10 @@ body.is-live { background: #070b16; }
 .cam-rec[hidden] { display: none; }
 .cam-rec b { font-variant-numeric: tabular-nums; }
 @keyframes cam-blink { 50% { opacity: 0.6; } }
+
+/* 大螢幕：X Side／B Side 標籤與換邊 */
+.lv-sidetag { font-size: clamp(0.7rem, 1vw, 0.9rem); font-weight: 900; letter-spacing: 0.12em; padding: 2px 12px; border-radius: 99px; margin-bottom: 8px; display: inline-block; }
+.lv-sidetag.x { background: rgba(255, 61, 119, 0.18); color: #ff6b95; border: 1px solid rgba(255, 61, 119, 0.5); }
+.lv-sidetag.b { background: rgba(64, 140, 255, 0.18); color: #6aa8ff; border: 1px solid rgba(64, 140, 255, 0.5); }
+.lv-swap { background: var(--card2); border: 1px solid var(--line); color: var(--text); border-radius: 99px; padding: 6px 12px; font-weight: 700; font-size: 0.85rem; cursor: pointer; white-space: nowrap; }
+.lv-swap:hover { border-color: var(--accent); color: var(--accent); }
