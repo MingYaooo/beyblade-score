@@ -3151,7 +3151,11 @@ function turnCard() {
 }
 const readTurnForm = () => {
   const v = (k) => document.querySelector(`[data-turn="${k}"]`)?.value.trim() || '';
-  return { url: v('url'), username: v('username'), credential: v('credential') };
+  // 網址自動整理成 turn:主機:埠 的格式（少了 turn: 或多了引號都沒關係）
+  const url = v('url').split(/[\s,;]+/).map(CAM.normalizeTurnUrl).filter(Boolean).join(', ');
+  const el = document.querySelector('[data-turn="url"]');
+  if (el && url) el.value = url;
+  return { url, username: v('username'), credential: v('credential') };
 };
 
 function renderSettings(page = 'sync') {

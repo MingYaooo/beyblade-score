@@ -25,13 +25,53 @@ export async function iceServersFrom(turn) {
     const arr = Array.isArray(data) ? data : data.iceServers || [];
     return list.concat(arr);
   }
-  const urls = url.split(/[\s,]+/).filter(Boolean);
-  return list.concat([{ urls, username: turn.username || '', credential: turn.credential || '' }]);
+  const urls = url.split(/[\s,;]+/).map(normalizeTurnUrl).filter(Boolean);
+  if (!urls.length) return list;
+  return list.concat([{ urls, username: (turn.username || '').trim(), credential: (turn.credential || '').trim() }]);
+}
+
+/**
+ * 把使用者貼上的網址整理成瀏覽器接受的格式：
+ *   relay1.expressturn.com:3478        → turn:relay1.expressturn.com:3478
+ *   turn://relay1.expressturn.com:3478 → turn:relay1.expressturn.com:3478
+ *   "turn:xxx"、<turn:xxx>、urls: turn:xxx → 去掉多餘的字
+ */
+export function normalizeTurnUrl(raw) {
+  let u = String(raw || '')
+    .trim()
+    .replace(/^urls?\s*[:=]\s*/i, '')
+    .replace(/^["'<\[(]+|["'>\])]+$/g, '')
+    .replace(/\/+$/, '');
+  if (!u) return '';
+  const m = u.match(/^(turns?|stuns?)\s*:\s*(?:\/\/)?(.*)$/i);
+  if (m) return m[2] ? `${m[1].toLowerCase()}:${m[2]}` : '';
+  if (/^https:\/\//i.test(u)) return u; // 取得伺服器清單的 API 網址
+  if (/^[a-z]+:\/\//i.test(u)) return ''; // http:// 之類不是轉送伺服器
+  return `turn:${u}`;
+}
+
+/** 逐一檢查瀏覽器接不接受每個網址，不接受的丟掉（避免整個連線建立失敗） */
+export function validServers(servers) {
+  const ok = (sv) => {
+    try {
+      new RTCPeerConnection({ iceServers: [sv] }).close();
+      return true;
+    } catch (err) {
+      console.warn('略過不支援的伺服器設定', sv.urls, err.message);
+      return false;
+    }
+  };
+  return servers
+    .map((sv) => {
+      const urls = [].concat(sv.urls || []).filter((u) => ok({ ...sv, urls: u }));
+      return urls.length ? { ...sv, urls } : null;
+    })
+    .filter(Boolean);
 }
 
 async function iceConfig() {
   try {
-    return { iceServers: await iceServersFrom(S.turnConfig()) };
+    return { iceServers: validServers(await iceServersFrom(S.turnConfig())) };
   } catch (err) {
     console.warn(err);
     return { iceServers: [STUN] };
@@ -43,8 +83,9 @@ async function iceConfig() {
  * 回傳 true / false
  */
 export async function testTurn(turn) {
-  const servers = (await iceServersFrom(turn)).filter((s) => s !== STUN);
-  if (!servers.length) return false;
+  const raw = (await iceServersFrom(turn)).filter((s) => s !== STUN);
+  const servers = validServers(raw);
+  if (!servers.length) throw new Error('網址格式不對，應該像 turn:relay1.expressturn.com:3478');
   const pc = new RTCPeerConnection({ iceServers: servers, iceTransportPolicy: 'relay' });
   pc.createDataChannel('t');
   return new Promise((resolve) => {
