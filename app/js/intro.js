@@ -282,19 +282,43 @@ function cardVersus(ps) {
 const beyMeta = (b) =>
   `${b.code ? `<span class="bz-code">${esc(b.code)}</span>` : ''}${b.type ? `<span class="bz-type t-${b.type}">${TYPE_NAME[b.type] || ''}</span>` : ''}`;
 const slotDots = (p, slot) => `<div class="bz-dots">${p.deck.map((_, k) => `<i class="${k === slot ? 'on' : k < slot ? 'done' : ''}"></i>`).join('')}</div>`;
-/** 陀螺亮相的點綴：左右兩條香檳金光柱＋斜劃過的流星 */
-const METEORS = [
-  [12, 0, 22], [28, 0.5, 16], [46, 0.2, 26], [63, 0.9, 18], [78, 0.35, 24], [92, 1.1, 14], [36, 1.3, 20],
-];
-const beyDeco = () => `<div class="bz-deco"><i class="bz-pillar l"></i><i class="bz-pillar r"></i>${METEORS.map(
-  ([x, d, len]) => `<b style="--x:${x}vw;--d:${d}s;--len:${len}vh"></b>`,
-).join('')}</div>`;
+/** 陀螺亮相的點綴：每種風格不一樣 */
+const DECO = {
+  // 賽場俯視：藍色能量波紋＋飄浮光點
+  arena: () =>
+    `<div class="bz-deco dk-arena">${[0, 0.6, 1.2].map((d) => `<i class="dk-ripple" style="--d:${d}s"></i>`).join('')}${[
+      [18, 70, 0], [30, 25, 0.8], [72, 30, 0.4], [84, 66, 1.2], [60, 82, 0.6], [40, 12, 1.5], [10, 40, 1], [90, 45, 0.2],
+    ]
+      .map(([x, y, d]) => `<b style="--x:${x}%;--y:${y}%;--d:${d}s"></b>`)
+      .join('')}</div>`,
+  // 體育轉播：掃描光＋兩側跳動的音量條
+  tv: () => {
+    const bars = (side) =>
+      `<div class="dk-eq ${side}">${[0.9, 0.5, 1.2, 0.7, 1.05, 0.6, 1.3, 0.8].map((sp, k) => `<i style="--sp:${sp}s;--d:${k * 0.07}s"></i>`).join('')}</div>`;
+    return `<div class="bz-deco dk-tv"><i class="dk-sweep"></i>${bars('l')}${bars('r')}</div>`;
+  },
+  // 發射倒數：從選手那一側橫向衝過的粉紫速度光
+  launch: () =>
+    `<div class="bz-deco dk-launch">${[
+      [14, 0, 30], [26, 0.35, 18], [38, 0.15, 40], [55, 0.5, 24], [67, 0.25, 34], [80, 0.6, 20], [90, 0.1, 28],
+    ]
+      .map(([y, d, w]) => `<b style="--y:${y}%;--d:${d}s;--w:${w}vw"></b>`)
+      .join('')}</div>`,
+  // 選手卡翻牌：閃卡風的彩色星光
+  card: () =>
+    `<div class="bz-deco dk-card">${[
+      [30, 22, 0, 0], [70, 18, 0.4, 1], [24, 70, 0.8, 2], [76, 74, 0.2, 3], [16, 46, 1.1, 4], [84, 44, 0.6, 0], [50, 10, 1.3, 1], [50, 90, 0.9, 2],
+    ]
+      .map(([x, y, d, c]) => `<b class="c${c}" style="--x:${x}%;--y:${y}%;--d:${d}s">✦</b>`)
+      .join('')}</div>`,
+};
+const beyDeco = (style) => DECO[style]();
 const owner = (p, i) => `<div class="bz-owner o-${i ? 'b' : 'x'}">${p.avatarHtml}<span>${esc(p.name)}</span>${sideTag(i)}</div>`;
 
 function arenaBey(p, i, slot) {
   const b = p.deck[slot];
   return `<div class="in-scene st-arena bz side-${i ? 'b' : 'x'}">
-    <div class="ar-floor"></div>${arenaBowl()}${beyDeco()}
+    <div class="ar-floor"></div>${arenaBowl()}${beyDeco('arena')}
     <div class="bz-arena-bey from-${i ? 'right' : 'left'}"><div class="bz-wobble">${b.imgHtml}</div></div>
     ${owner(p, i)}
     <div class="bz-info">
@@ -308,7 +332,7 @@ function arenaBey(p, i, slot) {
 function tvBey(p, i, slot) {
   const b = p.deck[slot];
   return `<div class="in-scene st-tv bz side-${i ? 'b' : 'x'}">
-    <div class="tv-bg"></div>${beyDeco()}
+    <div class="tv-bg"></div>${beyDeco('tv')}
     <div class="tv-top"><span class="tv-live">● LIVE</span><span>BLADE CHECK ${slot + 1} / ${p.deck.length}</span><span>${esc(p.name)}</span></div>
     <div class="bz-tv">
       <div class="bz-tv-img">${b.imgHtml}<i class="bz-tv-scan"></i></div>
@@ -325,7 +349,7 @@ function tvBey(p, i, slot) {
 function launchBey(p, i, slot) {
   const b = p.deck[slot];
   return `<div class="in-scene st-launch bz side-${i ? 'b' : 'x'}">
-    <div class="ln-lines"></div>${beyDeco()}
+    <div class="ln-lines"></div>${beyDeco('launch')}
     <div class="bz-ln-bey"><div class="bz-ln-trail"></div><div class="bz-shake">${b.imgHtml}</div></div>
     ${owner(p, i)}
     <div class="bz-ln-text">
@@ -339,7 +363,7 @@ function launchBey(p, i, slot) {
 function cardBey(p, i, slot) {
   const b = p.deck[slot];
   return `<div class="in-scene st-card bz side-${i ? 'b' : 'x'}">
-    <div class="cd-bg"></div>${beyDeco()}
+    <div class="cd-bg"></div>${beyDeco('card')}
     ${owner(p, i)}
     <div class="cd-card bey-card flip">
       <div class="cd-face cd-front">

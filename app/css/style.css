@@ -1227,9 +1227,8 @@ body.is-live { background: #070b16; }
 .bz-arena-bey { position: absolute; left: 50%; top: 50%; z-index: 2; animation: bz-arena-in 0.9s cubic-bezier(0.15, 0.9, 0.3, 1) both; }
 .bz-arena-bey.from-left { --fx: -70vw; }
 .bz-arena-bey.from-right { --fx: 70vw; }
-@keyframes bz-arena-in { from { transform: translate(calc(-50% + var(--fx)), -50%) rotate(-200deg); } to { transform: translate(-50%, -50%); } }
+@keyframes bz-arena-in { from { transform: translate(calc(-50% + var(--fx)), -50%); opacity: 0; } to { transform: translate(-50%, -50%); opacity: 1; } }
 .bz-wobble { animation: bz-wobble 1.6s 0.9s ease-in-out infinite; }
-.bz-wobble .bey-img { animation: in-spin 0.25s linear infinite; }
 @keyframes bz-wobble { 0%, 100% { transform: translate(0, 0); } 25% { transform: translate(1.2vmin, -0.8vmin); } 50% { transform: translate(-0.6vmin, 1vmin); } 75% { transform: translate(-1vmin, -0.4vmin); } }
 .st-arena.bz .bz-info { position: absolute; bottom: calc(15vmin + var(--safe-bottom)); z-index: 3; animation: in-rise 0.5s 0.6s ease both; }
 .st-arena.bz.side-x .bz-info { left: 5vw; }
@@ -1281,23 +1280,39 @@ body.is-live { background: #070b16; }
 }
 @media (orientation: portrait) { .bz-card-img .bey-img-intro { --s: 34vmin; } }
 
-/* 陀螺亮相點綴：香檳金光柱＋流星（和經典的橘金色帶區隔） */
+/* ===== 陀螺亮相點綴：每種風格不同 ===== */
 .bz-deco { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
-.bz-pillar { position: absolute; top: 0; bottom: 0; width: 0.9vmin; left: calc(50% - 31vmin);
-  background: linear-gradient(180deg, transparent 0%, rgba(255, 244, 214, 0.15) 15%, rgba(255, 240, 200, 0.95) 50%, rgba(255, 244, 214, 0.15) 85%, transparent 100%);
-  box-shadow: 0 0 2.4vmin rgba(255, 232, 170, 0.75), 0 0 6vmin rgba(255, 220, 150, 0.35);
-  transform-origin: 50% 50%; animation: bz-pillar 0.55s 0.15s cubic-bezier(0.2, 0.9, 0.3, 1) both, bz-glow 1.8s 0.7s ease-in-out infinite; }
-.bz-pillar.r { left: calc(50% + 31vmin - 0.9vmin); }
-.bz-pillar::after { content: ''; position: absolute; top: 12%; bottom: 12%; width: 0.25vmin; left: -1.8vmin; background: linear-gradient(180deg, transparent, rgba(255, 246, 220, 0.8), transparent); }
-.bz-pillar.r::after { left: auto; right: -1.8vmin; }
-@keyframes bz-pillar { from { transform: scaleY(0); opacity: 0; } to { transform: scaleY(1); opacity: 1; } }
-@keyframes bz-glow { 50% { opacity: 0.55; } }
-.bz-deco b { position: absolute; top: -30vh; left: var(--x); width: 0.35vmin; height: var(--len, 20vh); border-radius: 99px;
-  background: linear-gradient(180deg, transparent, rgba(255, 238, 196, 0.9) 85%, #fff);
-  filter: drop-shadow(0 0 0.8vmin rgba(255, 230, 170, 0.9)); opacity: 0;
-  animation: bz-meteor 1.5s var(--d, 0s) linear infinite; }
-@keyframes bz-meteor { 0% { transform: translate(0, 0) rotate(22deg); opacity: 0; } 12% { opacity: 1; } 100% { transform: translate(-48vh, 150vh) rotate(22deg); opacity: 0; } }
-@media (orientation: portrait) {
-  .bz-pillar { left: calc(50% - 38vmin); }
-  .bz-pillar.r { left: calc(50% + 38vmin - 0.9vmin); }
-}
+/* 賽場俯視：藍色能量波紋＋光點 */
+.dk-ripple { position: absolute; left: 50%; top: 50%; width: 40vmin; height: 40vmin; margin: -20vmin 0 0 -20vmin; border-radius: 50%;
+  border: 0.5vmin solid rgba(90, 200, 255, 0.8); box-shadow: 0 0 3vmin rgba(90, 200, 255, 0.6), inset 0 0 3vmin rgba(90, 200, 255, 0.4);
+  opacity: 0; animation: dk-ripple 1.8s var(--d) ease-out infinite; }
+@keyframes dk-ripple { 0% { transform: scale(0.9); opacity: 0.9; } 100% { transform: scale(2.2); opacity: 0; } }
+.dk-arena b { position: absolute; left: var(--x); top: var(--y); width: 1.2vmin; height: 1.2vmin; border-radius: 50%; background: #8fe0ff;
+  box-shadow: 0 0 2vmin #5ac8ff; opacity: 0; animation: dk-float 2.4s var(--d) ease-in-out infinite; }
+@keyframes dk-float { 0% { opacity: 0; transform: translateY(2vmin); } 40% { opacity: 1; } 100% { opacity: 0; transform: translateY(-5vmin); } }
+/* 體育轉播：掃描光＋音量條 */
+.dk-sweep { position: absolute; left: 0; right: 0; height: 18vh; top: -20vh; background: linear-gradient(180deg, transparent, rgba(160, 220, 255, 0.18), transparent);
+  animation: dk-sweep 2.2s linear infinite; }
+@keyframes dk-sweep { to { transform: translateY(140vh); } }
+.dk-eq { position: absolute; bottom: 12vh; display: flex; align-items: flex-end; gap: 0.8vmin; height: 34vh; }
+.dk-eq.l { left: 6vw; }
+.dk-eq.r { right: 6vw; transform: scaleX(-1); }
+.dk-eq i { width: 1.6vmin; height: 100%; background: linear-gradient(0deg, #3aa0ff, #b8e4ff); border-radius: 0.4vmin; transform-origin: bottom;
+  box-shadow: 0 0 1.4vmin rgba(80, 170, 255, 0.6); animation: dk-eq var(--sp) var(--d) ease-in-out infinite alternate; }
+@keyframes dk-eq { from { transform: scaleY(0.15); } to { transform: scaleY(1); } }
+/* 發射倒數：橫向速度光（X 從左、B 從右） */
+.dk-launch b { position: absolute; top: var(--y); height: 0.6vmin; width: var(--w); border-radius: 99px; opacity: 0;
+  background: linear-gradient(90deg, transparent, rgba(220, 120, 255, 0.9), #fff); box-shadow: 0 0 1.6vmin rgba(220, 110, 255, 0.8);
+  animation: dk-dash-r 0.9s var(--d) cubic-bezier(0.3, 0, 0.7, 1) infinite; }
+.side-b .dk-launch b { background: linear-gradient(270deg, transparent, rgba(255, 110, 200, 0.9), #fff); animation-name: dk-dash-l; }
+@keyframes dk-dash-r { 0% { left: -40vw; opacity: 0; } 15% { opacity: 1; } 100% { left: 110vw; opacity: 0; } }
+@keyframes dk-dash-l { 0% { left: 110vw; opacity: 0; } 15% { opacity: 1; } 100% { left: -40vw; opacity: 0; } }
+/* 選手卡翻牌：閃卡星光 */
+.dk-card b { position: absolute; left: var(--x); top: var(--y); font-size: 5vmin; line-height: 1; transform: translate(-50%, -50%) scale(0); opacity: 0;
+  animation: dk-twinkle 1.6s var(--d) ease-in-out infinite; }
+.dk-card b.c0 { color: #ff8ad8; text-shadow: 0 0 2vmin #ff8ad8; }
+.dk-card b.c1 { color: #8affe0; text-shadow: 0 0 2vmin #8affe0; }
+.dk-card b.c2 { color: #a9b6ff; text-shadow: 0 0 2vmin #a9b6ff; }
+.dk-card b.c3 { color: #fff59a; text-shadow: 0 0 2vmin #fff59a; }
+.dk-card b.c4 { color: #9ad8ff; text-shadow: 0 0 2vmin #9ad8ff; }
+@keyframes dk-twinkle { 0%, 100% { opacity: 0; transform: translate(-50%, -50%) scale(0) rotate(0deg); } 50% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(90deg); } }
