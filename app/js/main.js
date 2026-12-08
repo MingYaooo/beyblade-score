@@ -2779,9 +2779,9 @@ let camTid = null; // 大螢幕目前顯示的比賽（手機遙控錄影時用�
 // 攝影機畫面的顯示方式（記在這台電腦）：rot = 旋轉角度，fill = 填滿畫面
 let camView = (() => {
   try {
-    return { rot: 0, fill: false, ...JSON.parse(localStorage.getItem('camView') || '{}') };
+    return { rot: 0, fill: false, size: 100, ...JSON.parse(localStorage.getItem('camView') || '{}') };
   } catch {
-    return { rot: 0, fill: false };
+    return { rot: 0, fill: false, size: 100 };
   }
 })();
 function setCamView(v) {
@@ -2793,7 +2793,13 @@ function setCamView(v) {
   }
   applyCamView();
 }
+// 拉攝影機大小滑桿：即時改大小（不重畫整頁）
+app.addEventListener('input', (e) => {
+  if (e.target.matches?.('[data-camsize]')) setCamView({ size: Number(e.target.value) || 100 });
+});
 function applyCamView() {
+  const wrap = app.querySelector('.lv-cam-wrap');
+  if (wrap) wrap.style.setProperty('--cam-size', `${camView.size || 100}%`);
   if (!camVideo) return;
   camVideo.dataset.rot = String(camView.rot);
   camVideo.classList.toggle('fill', camView.fill);
@@ -2818,7 +2824,7 @@ function attachCamVideo() {
 
 function camBlock() {
   const o = camOverlay || {};
-  return `<section class="lv-cam-wrap">
+  return `<section class="lv-cam-wrap" style="--cam-size:${camView.size || 100}%">
     <div class="lv-cam" data-camslot>
       ${camRec ? '<span class="lv-rec">● REC <b data-rectime>00:00</b></span>' : ''}
       ${o.n1 ? `<div class="lv-cam-bar"><span>${esc(o.n1)}</span><b>${o.s1 ?? 0} : ${o.s2 ?? 0}</b><span>${esc(o.n2)}</span></div>` : ''}
@@ -2826,6 +2832,7 @@ function camBlock() {
     <div class="lv-cam-ctl">
       <button class="btn ${camRec ? 'danger-solid' : 'primary'}" data-action="camRec">${camRec ? '⏹ 停止並存檔' : '⏺ 開始錄影'}</button>
       ${window.showDirectoryPicker ? `<button class="btn" data-action="camFolder">📁 ${CAM.folderName() ? `存到：${esc(CAM.folderName())}` : '選擇存檔資料夾'}</button>` : '<span class="muted small">影片會存到「下載」資料夾</span>'}
+      <label class="cam-size" title="調整攝影機畫面大小">大小 <input type="range" min="30" max="100" step="5" value="${camView.size || 100}" data-camsize></label>
       <button class="btn" data-action="camRotate" title="手機拿直的或橫放時，把畫面轉正">↻ 旋轉</button>
       <button class="btn" data-action="camFill">${camView.fill ? '⤡ 顯示完整畫面' : '⤢ 填滿畫面'}</button>
       <span class="muted small" data-camstatus>${esc(camStateText)}</span>
