@@ -832,11 +832,12 @@ body.intro-open { overflow: hidden; }
 .ln-av .av { width: 20vmin; height: 20vmin; font-size: 8vmin; transform: skewX(-8deg); border-radius: 2vmin; box-shadow: 0 0 0 0.6vmin #fff; }
 .ln-name { font-size: 7.5vmin; font-weight: 900; font-style: italic; line-height: 1.05; }
 .ln-slogan { font-size: 2.8vmin; color: #ffd27a; margin-top: 0.8vmin; }
-.ln-rail { position: absolute; left: 0; right: 0; top: 52vh; display: flex; justify-content: center; gap: 6vw; z-index: 2; }
+.ln-rail { position: absolute; left: 0; right: 0; top: 46vh; display: flex; justify-content: center; gap: 5vw; z-index: 2; }
+.ln-rail .bey-img-intro { --s: 22vmin; }
 .ln-bey { position: relative; display: flex; flex-direction: column; align-items: center; gap: 1vmin; font-weight: 800; font-size: 2.5vmin; opacity: 0; animation: ln-in 0.55s var(--d) cubic-bezier(0.1, 0.9, 0.3, 1) both; }
 .side-b .ln-bey { animation-name: ln-in-r; }
 .ln-bey .bey-img { animation: in-spin 0.22s linear infinite; }
-.ln-trail { position: absolute; top: 7vmin; right: 50%; width: 40vw; height: 1vmin; background: linear-gradient(90deg, transparent, rgba(255, 176, 32, 0.8)); animation: ln-trail 0.7s var(--d) ease-out both; }
+.ln-trail { position: absolute; top: 11vmin; right: 50%; width: 40vw; height: 1vmin; background: linear-gradient(90deg, transparent, rgba(255, 176, 32, 0.8)); animation: ln-trail 0.7s var(--d) ease-out both; }
 .side-b .ln-trail { right: auto; left: 50%; background: linear-gradient(270deg, transparent, rgba(64, 140, 255, 0.8)); }
 @keyframes ln-in { from { opacity: 0; transform: translateX(-70vw); } to { opacity: 1; transform: none; } }
 @keyframes ln-in-r { from { opacity: 0; transform: translateX(70vw); } to { opacity: 1; transform: none; } }
@@ -1253,7 +1254,9 @@ body.is-live { background: #070b16; }
 .side-b .bz-ln-bey { --fx: 80vw; }
 @keyframes bz-ln-in { from { transform: translate(calc(-50% + var(--fx)), -50%); } to { transform: translate(-50%, -50%); } }
 .bz-shake { animation: bz-shake 0.35s 0.55s ease-out both; }
-.bz-shake .bey-img { animation: in-spin 0.18s linear infinite; }
+.bz-shake .bey-img { animation: bz-spin-stop 2.3s cubic-bezier(0.15, 0.55, 0.25, 1) both; }
+/* 先高速旋轉再減速，停在正面（轉整圈數，結束角度 = 原本的方向） */
+@keyframes bz-spin-stop { from { transform: rotate(0deg); } to { transform: rotate(2160deg); } }
 @keyframes bz-shake { 0%, 100% { transform: none; } 20% { transform: translateX(2vmin); } 40% { transform: translateX(-1.6vmin); } 60% { transform: translateX(1vmin); } 80% { transform: translateX(-0.5vmin); } }
 .bz-ln-trail { position: absolute; top: 50%; height: 3vmin; width: 60vw; margin-top: -1.5vmin; animation: ln-trail 0.9s 0.2s ease-out both; }
 .side-x .bz-ln-trail { right: 50%; background: linear-gradient(90deg, transparent, rgba(255, 61, 119, 0.85)); }
@@ -1267,7 +1270,6 @@ body.is-live { background: #070b16; }
 .cd-card.bey-card .cd-front { justify-content: flex-start; }
 .bz-card-img { margin: 2vmin 0 1vmin; }
 .bz-card-img .bey-img-intro { --s: 34vmin; }
-.bz-card-img .bey-img { animation: in-spin 3s linear infinite; }
 .cd-card.bey-card .bz-meta { justify-content: center; }
 
 @media (orientation: portrait) {
@@ -1316,3 +1318,17 @@ body.is-live { background: #070b16; }
 .dk-card b.c3 { color: #fff59a; text-shadow: 0 0 2vmin #fff59a; }
 .dk-card b.c4 { color: #9ad8ff; text-shadow: 0 0 2vmin #9ad8ff; }
 @keyframes dk-twinkle { 0%, 100% { opacity: 0; transform: translate(-50%, -50%) scale(0) rotate(0deg); } 50% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(90deg); } }
+
+/* 賽場俯視開場：選手在中央，陀螺像衛星繞著轉 */
+.ar-center { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3; animation: in-pop 0.6s 0.1s cubic-bezier(0.2, 1.5, 0.4, 1) both; }
+.ar-center .av { width: 22vmin; height: 22vmin; font-size: 8vmin; box-shadow: 0 0 0 0.7vmin #ffb020, 0 0 5vmin rgba(255, 176, 32, 0.55); }
+.ar-sats { position: absolute; left: 50%; top: 50%; width: 0; height: 0; z-index: 2; animation: in-spin 10s linear infinite; }
+.ar-sat { position: absolute; left: 0; top: 0; transform: rotate(var(--a)) translateX(24vmin) rotate(calc(-1 * var(--a))); }
+.ar-sat-bey { transform: translate(-50%, -50%); animation: ar-counter 10s linear infinite; }
+@keyframes ar-counter { from { transform: translate(-50%, -50%) rotate(0deg); } to { transform: translate(-50%, -50%) rotate(-360deg); } }
+.ar-sat-in { animation: in-pop 0.6s var(--d) cubic-bezier(0.2, 1.5, 0.4, 1) both; }
+.ar-enter .bey-img-intro { --s: 15vmin; }
+.ar-enter .ar-plate { width: 24vw; }
+@media (orientation: portrait) {
+  .ar-sat { transform: rotate(var(--a)) translateX(29vmin) rotate(calc(-1 * var(--a))); }
+}

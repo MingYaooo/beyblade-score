@@ -129,20 +129,20 @@ const statLine = (p) => {
 // ---------- 賽場俯視 ----------
 const arenaBowl = () => `<div class="ar-bowl"><i class="ar-ring r1"></i><i class="ar-ring r2"></i><i class="ar-ring r3"></i><i class="ar-core"></i></div>`;
 function arenaEnter(p, i) {
-  const ds = discs(p);
-  const radii = [26, 18, 10];
-  const beys = ds
+  // 選手在賽場正中央，三顆陀螺像衛星一樣慢慢繞著選手轉（陀螺本身不自轉）
+  const sats = discs(p)
     .map(
-      (b, k) => `<div class="ar-launch from-${i ? 'right' : 'left'}" style="--d:${0.5 + k * 0.8}s">
-        <div class="ar-orbit" style="--r:${radii[k]}vmin;--t:${1.6 + k * 0.5}s;--a:${k * 120 + (i ? 0 : 180)}deg"><div class="ar-bey">${b.imgHtml}</div></div>
+      (b, k, all) => `<div class="ar-sat" style="--a:${(360 / all.length) * k - 90}deg">
+        <div class="ar-sat-bey"><div class="ar-sat-in" style="--d:${0.6 + k * 0.5}s">${b.imgHtml}</div></div>
       </div>`,
     )
     .join('');
-  return `<div class="in-scene st-arena side-${i ? 'b' : 'x'}">
-    <div class="ar-floor"></div>${arenaBowl()}${beys}
+  return `<div class="in-scene st-arena ar-enter side-${i ? 'b' : 'x'}">
+    <div class="ar-floor"></div>${arenaBowl()}
+    <div class="ar-center"><div class="ar-av">${p.avatarHtml}</div></div>
+    <div class="ar-sats">${p.deck.length ? sats : ''}</div>
     <div class="ar-plate">
       ${sideTag(i)}
-      <div class="ar-av">${p.avatarHtml}</div>
       <div class="ar-name">${esc(p.name)}</div>
       ${p.slogan ? `<div class="ar-slogan">「${esc(p.slogan)}」</div>` : ''}
     </div>
