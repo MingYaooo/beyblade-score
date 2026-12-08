@@ -931,8 +931,15 @@ body.is-live { background: #070b16; }
 .dr-ic { width: 1.5em; text-align: center; }
 
 /* ---------- 首頁大圖示方塊 ---------- */
-.home-tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 4px 0 8px; }
-@media (min-width: 720px) { .home-tiles { grid-template-columns: repeat(var(--cols, 3), 1fr); } }
+.home-big { display: grid; grid-template-columns: repeat(var(--cols, 2), 1fr); gap: 10px; margin: 4px 0 10px; }
+.home-small { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 0 0 8px; }
+.home-small .tile { min-height: 92px; font-size: 0.92rem; padding: 12px 6px; }
+.home-small .tile-ic { font-size: 1.7rem; height: 34px; }
+.tile.big { min-height: 150px; font-size: 1.12rem; }
+.tile.big .tile-ic { font-size: 3rem; height: 64px; }
+.tile.big .av-lg { --s: 60px; margin: 0; }
+.tile { overflow: hidden; }
+.tile { word-break: keep-all; }
 .tile {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
   min-height: 112px; padding: 14px 8px; border-radius: var(--radius);

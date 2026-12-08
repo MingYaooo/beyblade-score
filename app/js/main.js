@@ -351,6 +351,22 @@ app.addEventListener('keydown', (e) => {
   }
 });
 
+// ---------- 戰隊（玩家名冊＋社團成員合併成一個入口） ----------
+const inClubNow = () => {
+  const st = S.status();
+  return st.mode === 'cloud' && !!st.me;
+};
+/** 入口名稱：加入社團時顯示戰隊名稱，否則是「玩家名冊」 */
+const teamName = () => (inClubNow() ? S.status().club?.name || '我的戰隊' : '玩家名冊');
+/** 戰隊頁上方的分頁：玩家名冊｜成員與邀請（沒加入社團時不顯示） */
+function teamTabs(active) {
+  if (!inClubNow()) return '';
+  return `<nav class="tabs">
+    <a href="#/players" class="${active === 'players' ? 'on' : ''}">玩家名冊</a>
+    <a href="#/club" class="${active === 'club' ? 'on' : ''}">成員與邀請</a>
+  </nav>`;
+}
+
 // ---------- 左側選單 ----------
 const drawer = document.createElement('div');
 drawer.className = 'drawer';
@@ -383,9 +399,8 @@ function drawerHtml() {
         ${item('#/', '🏆', '我的比賽')}
         ${S.isAdmin() ? item('#/new', '＋', '建立新比賽') : ''}
         ${S.myPlayerId() ? item('#/me', '🙋', '我的資料與陀螺盒') : ''}
-        ${item('#/players', '👥', '玩家名冊')}
+        ${item('#/players', inClub ? '🏠' : '👥', esc(teamName())).replace('dr-item ', `dr-item ${here.startsWith('#/club') ? 'on ' : ''}`)}
         ${item('#/beys', '🌀', '陀螺圖鑑')}
-        ${inClub ? item('#/club', '🏠', '社團') : ''}
         ${item('#/settings', '☁', '同步與備份')}
       </div>
     </nav>`;
@@ -670,17 +685,18 @@ function renderHome() {
         ? '目前是本機模式，資料只存在這台裝置。到「同步與備份」可以登入雲端。'
         : '資料儲存在這台裝置的瀏覽器中，換裝置前請先匯出備份。';
   // 首頁方塊數量（電腦上 4 個以下排一列，5～6 個排 3 欄）
-  const nTiles = 4 + (S.isAdmin() ? 1 : 0) + (S.myPlayerId() ? 1 : 0) + (st.mode === 'cloud' && st.me ? 1 : 0) - 1;
-  const tileCols = nTiles <= 4 ? nTiles : 3;
+  // 首頁：上面兩個大區塊（建立比賽、我的陀螺盒），下面三個小方塊
+  const big = [
+    S.isAdmin() ? '<a class="tile primary big" href="#/new?fresh"><span class="tile-ic">＋</span>建立比賽</a>' : '',
+    S.myPlayerId() ? `<a class="tile big" href="#/me"><span class="tile-ic">${playerAvatarById(S.myPlayerId(), 'av-lg')}</span>我的陀螺盒</a>` : '',
+  ].filter(Boolean);
   mount(
     `${topbar('陀螺賽事計分')}
     <main class="page">
-      <div class="home-tiles" style="--cols:${tileCols}">
-        ${S.isAdmin() ? '<a class="tile primary" href="#/new?fresh"><span class="tile-ic">＋</span>建立比賽</a>' : ''}
-        ${S.myPlayerId() ? `<a class="tile" href="#/me"><span class="tile-ic">${playerAvatarById(S.myPlayerId(), 'av-md')}</span>我的陀螺盒</a>` : ''}
-        <a class="tile" href="#/players"><span class="tile-ic">👥</span>玩家名冊</a>
+      ${big.length ? `<div class="home-big" style="--cols:${big.length}">${big.join('')}</div>` : ''}
+      <div class="home-small">
+        <a class="tile" href="#/players"><span class="tile-ic">${inClubNow() ? '🏠' : '👥'}</span>${esc(teamName())}</a>
         <a class="tile" href="#/beys"><span class="tile-ic">🌀</span>陀螺圖鑑</a>
-        ${st.mode === 'cloud' && st.me ? '<a class="tile" href="#/club"><span class="tile-ic">🏠</span>社團</a>' : ''}
         <a class="tile" href="#/settings"><span class="tile-ic">☁</span>同步與備份</a>
       </div>
       <h2 class="section-title">最近的比賽</h2>
@@ -789,7 +805,7 @@ function renderRoster() {
     .join('');
   const ap = addPlayerHandlers(renderRoster);
   mount(
-    `${topbar('玩家名冊', { back: '/', sub: `${players.length} 位玩家` })}
+    `${topbar(teamName(), { back: '/', sub: `${players.length} 位玩家` })}${teamTabs('players')}
     <main class="page">
       ${
         S.isAdmin()
@@ -3238,7 +3254,7 @@ function renderSettings(page = 'sync') {
       }
       <p class="muted tiny center">陀螺資料來源：<a class="link" href="${C.SOURCE_URL}" target="_blank" rel="noopener">${C.SOURCE_NAME}</a>（經站長同意）</p>`;
   mount(
-    `${topbar(isClub ? `社團：${st.club?.name || ''}` : '同步與備份', { back: '/' })}
+    `${topbar(isClub ? teamName() : '同步與備份', { back: '/', sub: isClub ? `${S.listMembers().length} 位成員` : '' })}${isClub ? teamTabs('club') : ''}
     <main class="page">${body}</main>`,
     {
       saveTurn: async () => {
