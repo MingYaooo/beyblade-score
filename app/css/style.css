@@ -1101,3 +1101,82 @@ body.is-live { background: #070b16; }
 .lv-sidetag.b { background: rgba(64, 140, 255, 0.18); color: #6aa8ff; border: 1px solid rgba(64, 140, 255, 0.5); }
 .lv-swap { background: var(--card2); border: 1px solid var(--line); color: var(--text); border-radius: 99px; padding: 6px 12px; font-weight: 700; font-size: 0.85rem; cursor: pointer; white-space: nowrap; }
 .lv-swap:hover { border-color: var(--accent); color: var(--accent); }
+
+/* ===== 出場介紹：陀螺逐顆亮相（四種風格共用的部分） ===== */
+.bz .bey-img-intro { --s: 40vmin; box-shadow: 0 0 0 0.6vmin rgba(255, 255, 255, 0.35), 0 0 8vmin rgba(120, 180, 255, 0.5); }
+.bz-owner { position: absolute; top: calc(4vmin + var(--safe-top)); display: flex; align-items: center; gap: 1.6vmin; z-index: 4; font-weight: 800; font-size: 3vmin; animation: in-appear 0.4s ease both; }
+.bz-owner.o-x { left: 4vw; }
+.bz-owner.o-b { right: 4vw; flex-direction: row-reverse; }
+.bz-owner .av { width: 8vmin; height: 8vmin; font-size: 3vmin; box-shadow: 0 0 0 0.4vmin #ffb020; }
+.bz-no { font-weight: 900; letter-spacing: 0.3em; font-size: 2.4vmin; color: #ffb020; }
+.bz-no.small { font-size: 2vmin; letter-spacing: 0.15em; }
+.bz-name { font-size: 7.5vmin; font-weight: 900; line-height: 1.05; text-shadow: 0 0.5vmin 2vmin rgba(0, 0, 0, 0.6); }
+.bz-meta { display: flex; gap: 1.4vmin; flex-wrap: wrap; margin-top: 1.2vmin; }
+.bz-code, .bz-type { font-size: 2.4vmin; font-weight: 800; padding: 0.4vmin 1.6vmin; border-radius: 99px; background: rgba(255, 255, 255, 0.14); }
+.bz-type.t-attack { background: rgba(255, 61, 119, 0.35); }
+.bz-type.t-defense { background: rgba(64, 140, 255, 0.35); }
+.bz-type.t-stamina { background: rgba(47, 208, 138, 0.35); }
+.bz-type.t-balance { background: rgba(255, 176, 32, 0.35); }
+.bz-dots { position: absolute; bottom: calc(10vmin + var(--safe-bottom)); left: 0; right: 0; display: flex; justify-content: center; gap: 1.6vmin; z-index: 4; }
+.bz-dots i { width: 1.6vmin; height: 1.6vmin; border-radius: 50%; background: rgba(255, 255, 255, 0.25); }
+.bz-dots i.done { background: rgba(255, 176, 32, 0.6); }
+.bz-dots i.on { background: #ffb020; box-shadow: 0 0 2vmin #ffb020; }
+
+/* 賽場俯視：陀螺從自己那側衝進賽場中央，轉著停下 */
+.bz-arena-bey { position: absolute; left: 50%; top: 50%; z-index: 2; animation: bz-arena-in 0.9s cubic-bezier(0.15, 0.9, 0.3, 1) both; }
+.bz-arena-bey.from-left { --fx: -70vw; }
+.bz-arena-bey.from-right { --fx: 70vw; }
+@keyframes bz-arena-in { from { transform: translate(calc(-50% + var(--fx)), -50%) rotate(-200deg); } to { transform: translate(-50%, -50%); } }
+.bz-wobble { animation: bz-wobble 1.6s 0.9s ease-in-out infinite; }
+.bz-wobble .bey-img { animation: in-spin 0.25s linear infinite; }
+@keyframes bz-wobble { 0%, 100% { transform: translate(0, 0); } 25% { transform: translate(1.2vmin, -0.8vmin); } 50% { transform: translate(-0.6vmin, 1vmin); } 75% { transform: translate(-1vmin, -0.4vmin); } }
+.st-arena.bz .bz-info { position: absolute; bottom: calc(15vmin + var(--safe-bottom)); z-index: 3; animation: in-rise 0.5s 0.6s ease both; }
+.st-arena.bz.side-x .bz-info { left: 5vw; }
+.st-arena.bz.side-b .bz-info { right: 5vw; text-align: right; }
+.st-arena.bz.side-b .bz-meta { justify-content: flex-end; }
+
+/* 體育轉播：大圖＋掃描線，右邊資訊欄 */
+.bz-tv { position: relative; z-index: 2; display: flex; align-items: center; gap: 5vw; margin-top: 15vh; padding: 0 7vw; width: 100%; }
+.side-b .bz-tv { flex-direction: row-reverse; text-align: right; }
+.bz-tv-img { position: relative; border-radius: 50%; animation: in-pop 0.6s ease both; }
+.bz-tv-img .bey-img { animation: in-spin 6s linear infinite; }
+.bz-tv-scan { position: absolute; inset: 0; border-radius: 50%; background: linear-gradient(180deg, transparent 45%, rgba(120, 220, 255, 0.5) 50%, transparent 55%); background-size: 100% 200%; animation: bz-scan 1.4s linear infinite; pointer-events: none; }
+@keyframes bz-scan { from { background-position: 0 100%; } to { background-position: 0 -100%; } }
+.bz-tv-info { flex: 1; min-width: 0; display: grid; gap: 1.4vmin; animation: in-rise 0.5s 0.35s ease both; }
+.side-b .bz-tv-info { justify-items: end; }
+.side-b .bz-tv-info .bz-meta { justify-content: flex-end; }
+.bz-tv-owner { display: flex; align-items: center; gap: 1.4vmin; margin-top: 2vmin; color: #9fb0d8; font-size: 2.6vmin; }
+.bz-tv-owner .av { width: 6vmin; height: 6vmin; font-size: 2.4vmin; }
+
+/* 發射倒數：從側邊衝進來、急停震動 */
+.bz-ln-bey { position: absolute; left: 50%; top: 46%; z-index: 2; animation: bz-ln-in 0.55s cubic-bezier(0.1, 0.9, 0.2, 1) both; }
+.side-x .bz-ln-bey { --fx: -80vw; }
+.side-b .bz-ln-bey { --fx: 80vw; }
+@keyframes bz-ln-in { from { transform: translate(calc(-50% + var(--fx)), -50%); } to { transform: translate(-50%, -50%); } }
+.bz-shake { animation: bz-shake 0.35s 0.55s ease-out both; }
+.bz-shake .bey-img { animation: in-spin 0.18s linear infinite; }
+@keyframes bz-shake { 0%, 100% { transform: none; } 20% { transform: translateX(2vmin); } 40% { transform: translateX(-1.6vmin); } 60% { transform: translateX(1vmin); } 80% { transform: translateX(-0.5vmin); } }
+.bz-ln-trail { position: absolute; top: 50%; height: 3vmin; width: 60vw; margin-top: -1.5vmin; animation: ln-trail 0.9s 0.2s ease-out both; }
+.side-x .bz-ln-trail { right: 50%; background: linear-gradient(90deg, transparent, rgba(255, 61, 119, 0.85)); }
+.side-b .bz-ln-trail { left: 50%; background: linear-gradient(270deg, transparent, rgba(64, 140, 255, 0.85)); }
+.bz-ln-text { position: absolute; left: 0; right: 0; bottom: calc(15vmin + var(--safe-bottom)); text-align: center; z-index: 3; animation: in-pop 0.45s 0.55s cubic-bezier(0.2, 1.5, 0.4, 1) both; }
+.bz-ln-text .bz-name { font-style: italic; }
+.bz-ln-text .bz-meta { justify-content: center; }
+
+/* 選手卡翻牌：陀螺卡 */
+.cd-card.bey-card { width: 50vmin; height: 70vmin; }
+.cd-card.bey-card .cd-front { justify-content: flex-start; }
+.bz-card-img { margin: 2vmin 0 1vmin; }
+.bz-card-img .bey-img-intro { --s: 34vmin; }
+.bz-card-img .bey-img { animation: in-spin 3s linear infinite; }
+.cd-card.bey-card .bz-meta { justify-content: center; }
+
+@media (orientation: portrait) {
+  .bz .bey-img-intro { --s: 52vmin; }
+  .bz-tv, .side-b .bz-tv { flex-direction: column; text-align: center; margin-top: 12vh; }
+  .side-b .bz-tv-info, .bz-tv-info { justify-items: center; }
+  .bz-tv-info .bz-meta { justify-content: center !important; }
+  .st-arena.bz .bz-info { left: 5vw !important; right: 5vw !important; text-align: center !important; }
+  .st-arena.bz .bz-meta { justify-content: center !important; }
+}
+@media (orientation: portrait) { .bz-card-img .bey-img-intro { --s: 34vmin; } }

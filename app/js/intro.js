@@ -22,7 +22,7 @@ export const DEFAULT_STYLE = 'arena';
 const styleOf = (p) => (STYLES.some((s) => s.id === p?.style) ? p.style : DEFAULT_STYLE);
 export const styleName = (id) => (STYLES.find((s) => s.id === id) || STYLES[0]).name;
 
-const DUR = { enter: 6200, versus: 5600 };
+const DUR = { enter: 4200, bey: 2900, versus: 5600 };
 const MUTE_KEY = 'beyblade-score:intro-mute';
 const TYPE_NAME = { attack: '攻擊', defense: '防禦', stamina: '持久', balance: '平衡' };
 const SIDES = ['X', 'B'];
@@ -276,23 +276,99 @@ function cardVersus(ps) {
   </div>`;
 }
 
+// ---------- 陀螺逐顆亮相（每種風格各一種畫面） ----------
+const beyMeta = (b) =>
+  `${b.code ? `<span class="bz-code">${esc(b.code)}</span>` : ''}${b.type ? `<span class="bz-type t-${b.type}">${TYPE_NAME[b.type] || ''}</span>` : ''}`;
+const slotDots = (p, slot) => `<div class="bz-dots">${p.deck.map((_, k) => `<i class="${k === slot ? 'on' : k < slot ? 'done' : ''}"></i>`).join('')}</div>`;
+const owner = (p, i) => `<div class="bz-owner o-${i ? 'b' : 'x'}">${p.avatarHtml}<span>${esc(p.name)}</span>${sideTag(i)}</div>`;
+
+function arenaBey(p, i, slot) {
+  const b = p.deck[slot];
+  return `<div class="in-scene st-arena bz side-${i ? 'b' : 'x'}">
+    <div class="ar-floor"></div>${arenaBowl()}
+    <div class="bz-arena-bey from-${i ? 'right' : 'left'}"><div class="bz-wobble">${b.imgHtml}</div></div>
+    ${owner(p, i)}
+    <div class="bz-info">
+      <div class="bz-no">BLADE 0${slot + 1}</div>
+      <div class="bz-name">${esc(b.name)}</div>
+      <div class="bz-meta">${beyMeta(b)}</div>
+    </div>
+    ${slotDots(p, slot)}
+  </div>`;
+}
+function tvBey(p, i, slot) {
+  const b = p.deck[slot];
+  return `<div class="in-scene st-tv bz side-${i ? 'b' : 'x'}">
+    <div class="tv-bg"></div>
+    <div class="tv-top"><span class="tv-live">● LIVE</span><span>BLADE CHECK ${slot + 1} / ${p.deck.length}</span><span>${esc(p.name)}</span></div>
+    <div class="bz-tv">
+      <div class="bz-tv-img">${b.imgHtml}<i class="bz-tv-scan"></i></div>
+      <div class="bz-tv-info">
+        <div class="bz-no">${SIDES[i]} SIDE ・ BLADE 0${slot + 1}</div>
+        <div class="bz-name">${esc(b.name)}</div>
+        <div class="bz-meta">${beyMeta(b)}</div>
+        <div class="bz-tv-owner">${p.avatarHtml}<span>${esc(p.name)} 的出賽陀螺</span></div>
+      </div>
+    </div>
+    <div class="tv-ticker"><span>BLADE CHECK ・ ${esc(b.name)} ・ ${esc(b.code || '')} ・ ${esc(p.name)} ・ BLADE CHECK ・ ${esc(b.name)} ・ ${esc(b.code || '')} ・ ${esc(p.name)} ・</span></div>
+  </div>`;
+}
+function launchBey(p, i, slot) {
+  const b = p.deck[slot];
+  return `<div class="in-scene st-launch bz side-${i ? 'b' : 'x'}">
+    <div class="ln-lines"></div>
+    <div class="bz-ln-bey"><div class="bz-ln-trail"></div><div class="bz-shake">${b.imgHtml}</div></div>
+    ${owner(p, i)}
+    <div class="bz-ln-text">
+      <div class="bz-no">SHOOT 0${slot + 1}</div>
+      <div class="bz-name">${esc(b.name)}</div>
+      <div class="bz-meta">${beyMeta(b)}</div>
+    </div>
+    ${slotDots(p, slot)}
+  </div>`;
+}
+function cardBey(p, i, slot) {
+  const b = p.deck[slot];
+  return `<div class="in-scene st-card bz side-${i ? 'b' : 'x'}">
+    <div class="cd-bg"></div>
+    ${owner(p, i)}
+    <div class="cd-card bey-card flip">
+      <div class="cd-face cd-front">
+        <div class="cd-head">${sideTag(i)}<span class="bz-no small">No.0${slot + 1}</span></div>
+        <div class="bz-card-img">${b.imgHtml}</div>
+        <div class="cd-name">${esc(b.name)}</div>
+        <div class="bz-meta">${beyMeta(b)}</div>
+        <i class="cd-shine"></i>
+      </div>
+      <div class="cd-face cd-back"><div class="cd-logo">BX</div><div class="cd-backtxt">BLADE CARD</div></div>
+    </div>
+    ${slotDots(p, slot)}
+  </div>`;
+}
+
 const RENDER = {
-  arena: { enter: arenaEnter, versus: arenaVersus, clashAt: 2600 },
-  tv: { enter: tvEnter, versus: tvVersus, clashAt: 0 },
-  launch: { enter: launchEnter, versus: launchVersus, clashAt: 3350, countAt: [400, 1200, 2000], goAt: 2800 },
-  card: { enter: cardEnter, versus: cardVersus, clashAt: 1050 },
+  arena: { enter: arenaEnter, bey: arenaBey, versus: arenaVersus, clashAt: 2600 },
+  tv: { enter: tvEnter, bey: tvBey, versus: tvVersus, clashAt: 0 },
+  launch: { enter: launchEnter, bey: launchBey, versus: launchVersus, clashAt: 3350, countAt: [400, 1200, 2000], goAt: 2800 },
+  card: { enter: cardEnter, bey: cardBey, versus: cardVersus, clashAt: 1050 },
 };
 
 function render(step, players, h2h) {
-  if (step.kind === 'enter') {
+  if (step.kind === 'enter' || step.kind === 'bey') {
     const p = players[step.player];
-    return RENDER[styleOf(p)].enter(p, step.player, players);
+    const r = RENDER[styleOf(p)];
+    return step.kind === 'bey' ? r.bey(p, step.player, step.slot) : r.enter(p, step.player, players);
   }
   return RENDER[styleOf(players[0])].versus(players, h2h);
 }
 
 function buildSteps(players) {
-  const steps = players.map((_, i) => ({ kind: 'enter', player: i }));
+  // 每位選手：出場 → 陀螺逐顆亮相
+  const steps = [];
+  players.forEach((p, i) => {
+    steps.push({ kind: 'enter', player: i });
+    p.deck.forEach((_, slot) => steps.push({ kind: 'bey', player: i, slot }));
+  });
   if (players.length === 2) steps.push({ kind: 'versus' });
   return steps;
 }
@@ -332,9 +408,11 @@ export function playIntro({ players, h2h = null, battleBgm = { kind: 'preset', i
   const sfxFor = (step) => {
     if (step.kind === 'enter') {
       sfxBoom();
-      const n = Math.max(1, players[step.player].deck.length);
-      for (let k = 0; k < n; k++) later(600 + k * 750, () => sfxWhoosh());
-      later(600 + n * 750, () => sfxChing(true));
+      return;
+    }
+    if (step.kind === 'bey') {
+      sfxWhoosh();
+      later(450, () => sfxChing(step.slot === players[step.player].deck.length - 1));
       return;
     }
     const r = RENDER[styleOf(players[0])];
