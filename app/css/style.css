@@ -1332,3 +1332,11 @@ body.is-live { background: #070b16; }
 @media (orientation: portrait) {
   .ar-sat { transform: rotate(var(--a)) translateX(29vmin) rotate(calc(-1 * var(--a))); }
 }
+
+/* ---------- 手機／平板 ---------- */
+/* iPhone 在字小於 16px 的輸入框上點一下會自動放大畫面：觸控裝置一律用 16px */
+@media (pointer: coarse) {
+  input[type='text'], input[type='number'], input[type='search'], input[type='password'], textarea, select { font-size: 16px !important; }
+}
+/* App 內建瀏覽器（LINE、FB…）提示 */
+.inapp-box { text-align: left; background: rgba(255, 176, 32, 0.12); border: 1px solid rgba(255, 176, 32, 0.5); color: var(--text); padding: 12px; border-radius: 12px; line-height: 1.6; font-size: 0.9rem; margin: 8px 0; }

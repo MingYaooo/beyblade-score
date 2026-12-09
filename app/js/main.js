@@ -505,6 +505,31 @@ function renderMissing() {
   mount(`${topbar('找不到比賽', { back: '/' })}<main class="page"><div class="empty">這場比賽不存在，可能已被刪除，或還在同步中。</div></main>`);
 }
 
+// ---------- 手機的 App 內建瀏覽器（LINE、Facebook、IG…） ----------
+// Google 不允許在這些內建瀏覽器登入（會出現 disallowed_useragent 錯誤），要改用 Safari / Chrome 開
+const UA = navigator.userAgent || '';
+const IN_APP = /\bLine\/|FBAN|FBAV|FB_IAB|Instagram|Messenger|MicroMessenger|Threads/i.test(UA);
+// LINE 可以用網址參數直接跳到外部瀏覽器
+if (/\bLine\//i.test(UA) && !/[?&]openExternalBrowser=1/.test(location.search)) {
+  const u = new URL(location.href);
+  u.searchParams.set('openExternalBrowser', '1');
+  location.replace(u.toString());
+}
+function inAppNotice() {
+  if (!IN_APP) return '';
+  return `<div class="notice inapp-box">⚠️ 你現在是在 App 內建的瀏覽器裡（例如 LINE、Facebook、IG），<b>Google 不允許在這裡登入</b>。
+    <br>請點右上角「⋯」選<b>「用瀏覽器開啟」</b>（Safari / Chrome），或複製連結貼到瀏覽器。
+    <button class="btn small block" data-action="copyHere" style="margin-top:8px">複製這個網址</button></div>`;
+}
+async function copyHere() {
+  try {
+    await navigator.clipboard.writeText(location.href);
+    toast('已複製網址，貼到 Safari 或 Chrome 開啟');
+  } catch {
+    askText('複製這個網址，貼到 Safari 或 Chrome 開啟', location.href);
+  }
+}
+
 function renderLogin(invite) {
   const st = S.status();
   mount(
@@ -517,6 +542,7 @@ function renderLogin(invite) {
           : '<p class="muted">登入後，比賽與玩家名冊會存在雲端，<br>手機和電腦可以即時同步。</p>'
       }
       ${st.error ? `<p class="error">${esc(st.error)}</p>` : ''}
+      ${inAppNotice()}
       <button class="btn primary block big" data-action="signin">使用 Google 帳號登入</button>
       ${
         invite
@@ -527,6 +553,7 @@ function renderLogin(invite) {
     </main>`,
     {
       signin: () => S.signIn(),
+      copyHere: () => copyHere(),
       local: () => {
         S.chooseLocal();
         route();
@@ -929,11 +956,16 @@ function renderPlayer(id) {
         if (el.matches('[data-bgmfile]') && el.files?.[0]) {
           const file = el.files[0];
           el.value = '';
-          const clip = await bgmTrimDialog(file);
-          if (!clip) return;
-          S.saveBgm(p.id, clip);
-          S.savePlayer({ ...p, bgm: { kind: 'custom' } });
-          toast('出場音樂已儲存');
+          try {
+            const clip = await bgmTrimDialog(file);
+            if (!clip) return;
+            await S.saveBgm(p.id, clip);
+            S.savePlayer({ ...p, bgm: { kind: 'custom' } });
+            toast('出場音樂已儲存');
+          } catch (err) {
+            closeModal();
+            toast(`音樂處理失敗：${err?.message || err}`, 6000);
+          }
           route();
           return;
         }
@@ -1337,7 +1369,7 @@ function bgmSection(p) {
         <div class="bgm-opt ${isCustom ? 'on' : ''}" data-bgmcustom><div class="muted small bgm-none">讀取中…</div></div>
       </div>
       <div class="row2 bgm-actions">
-        <label class="btn">⬆ 上傳自己的音樂<input type="file" accept="audio/*" hidden data-bgmfile></label>
+        <label class="btn">⬆ 上傳自己的音樂<input type="file" accept="audio/*,.mp3,.m4a,.aac,.wav" hidden data-bgmfile></label>
         <button type="button" class="btn" data-action="bgmStop">■ 停止試聽</button>
       </div>
       <p class="muted tiny">⏱ 自訂音樂<b>最多 ${BGM.CLIP_SECONDS} 秒</b>：上傳後可以在波形上自己選要播哪一段、要幾秒。每位選手出場約 ${BGM.INTRO_SECONDS_PER_PLAYER} 秒。沒選的話會播預設曲。</p>
@@ -2751,6 +2783,7 @@ function renderMatch(t, mid) {
 // ---------- 大螢幕模式 ----------
 let wakeLock = null;
 async function keepAwake(on) {
+  wantAwake = on;
   try {
     if (on && !wakeLock && 'wakeLock' in navigator) {
       wakeLock = await navigator.wakeLock.request('screen');
@@ -2763,6 +2796,19 @@ async function keepAwake(on) {
     /* 不支援就算了 */
   }
 }
+
+// 手機切到背景再回來時，螢幕常亮會被系統取消：回來時重新要求（攝影機頁、大螢幕）
+let wantAwake = false;
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if (wantAwake && !wakeLock) keepAwake(true);
+  // 手機攝影：切回來時，如果相機被系統停掉或連線斷了，自動重新連線
+  const sess = camPhone?.session;
+  if (sess) {
+    const ended = sess.stream?.getTracks().some((x) => x.readyState === 'ended');
+    if (ended || !camPhone.connected) sess.reconnect().catch(() => {});
+  }
+});
 
 function lastEvent(t, m) {
   const battles = m.result?.battles?.length ? m.result.battles : m.live?.battles || [];
@@ -3246,7 +3292,7 @@ function renderLive(t, params = new URLSearchParams()) {
         <div class="live-title"><h1>${esc(t.name)}</h1><small>${esc(settingsLine(t))}・${esc(stage)}</small></div>
         <span class="live-sync ${stt.mode === 'cloud' && !stt.offline ? 'on' : ''}">${syncText}</span>
         <button class="live-fs live-side-btn ${liveSideHidden ? '' : 'on'}" data-action="toggleSide" title="顯示／隱藏右邊的排名">📊 排名${liveSideHidden ? '' : ' ✓'}</button>
-        <button class="live-fs" data-action="fullscreen" title="全螢幕">⛶</button>
+        ${document.fullscreenEnabled ? '<button class="live-fs" data-action="fullscreen" title="全螢幕">⛶</button>' : ''}
       </header>
       <div class="live-body ${liveSideHidden ? 'no-side' : ''}">
         <section class="live-main">${camStream ? camBlock() : ''}${main || '<div class="lv-wait">等待比賽開始…</div>'}</section>
@@ -3369,11 +3415,12 @@ function renderSettings(page = 'sync') {
     cloudCard = `<div class="acct">${st.user.photo ? `<span class="av av-md"><img src="${esc(st.user.photo)}" alt="" referrerpolicy="no-referrer"></span>` : avatarHtml(st.user.name, null, 'av-md')}
         <div><b>${esc(st.user.name || '')}</b><div class="muted small">${esc(st.user.email || '')}</div></div></div>
       <p class="sync-line ${st.offline ? 'off' : 'on'}">${st.offline ? '○ 目前離線：資料先存在這台裝置，恢復連線後自動同步' : '● 已連線：資料即時同步到雲端'}</p>
-      <p class="muted small">在電腦上用同一個 Google 帳號登入，就能看到一樣的比賽與名冊。比賽頁右上角的 📺 可以開啟大螢幕模式。</p>
+      <p class="muted small">在電腦上用同一個 Google 帳號登入，就能看到一樣的比賽與名冊。比賽頁的「📺 開啟大螢幕」可以進入大螢幕模式。</p>
       <button class="btn block" data-action="signout">登出</button>`;
   } else {
     cloudCard = `<p>目前是<b>本機模式</b>：資料只存在這台裝置。</p>
       <p class="muted small">登入 Google 帳號後，資料會上傳到雲端，手機和電腦即時同步。</p>
+      ${inAppNotice()}
       <button class="btn primary block" data-action="signin">使用 Google 帳號登入</button>`;
   }
   const pending = S.pendingLocalUpload();
@@ -3495,6 +3542,7 @@ function renderSettings(page = 'sync') {
         }
       },
       signin: () => S.signIn(),
+      copyHere: () => copyHere(),
       signout: async () => {
         if (!(await askConfirm('確定要登出？登出後這台裝置會切換成本機模式。', { ok: '登出' }))) return;
         await S.signOut();
@@ -3672,12 +3720,39 @@ S.onChange(({ remote }) => {
 
   // 正在輸入時不重畫，避免打字被打斷
   // 攝影機頁一旦開始拍攝就不重畫（避免影像中斷）；還沒顯示前要照常重畫
-  const editing = currentPath === '/new' || (currentPath.startsWith('/cam/') && !!camPhone) || (document.activeElement && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName));
+  const editing = currentPath === '/new' || (currentPath.startsWith('/cam/') && !!camPhone) || (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName));
   if (editing && st.ready) return;
+  // 手機選檔案時網頁會切到背景，回來時若剛好重畫，選好的檔案會接不到：選檔期間先不重畫
+  if (filePicking()) {
+    renderAfterPick = true;
+    return;
+  }
   void remote;
   route();
 });
 window.addEventListener('online', route);
+
+// ---------- 選檔案期間暫停重畫（手機上傳音樂 / 照片沒反應的問題） ----------
+let filePickAt = 0;
+let renderAfterPick = false;
+const filePicking = () => filePickAt && Date.now() - filePickAt < 120000;
+document.addEventListener(
+  'click',
+  (e) => {
+    if (e.target?.matches?.('input[type=file]')) filePickAt = Date.now();
+  },
+  true,
+);
+const filePicked = () => {
+  filePickAt = 0;
+  if (renderAfterPick) {
+    renderAfterPick = false;
+    // 等這次的 change 處理完（例如打開裁剪視窗）再補畫
+    setTimeout(() => !document.querySelector('.modal-back') && route(), 300);
+  }
+};
+document.addEventListener('change', (e) => e.target?.matches?.('input[type=file]') && filePicked(), true);
+document.addEventListener('cancel', (e) => e.target?.matches?.('input[type=file]') && filePicked(), true);
 window.addEventListener('offline', route);
 window.addEventListener('hashchange', () => {
   if (!location.hash.includes('/live')) keepAwake(false);

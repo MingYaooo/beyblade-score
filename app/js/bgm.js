@@ -387,7 +387,11 @@ export async function decodeFile(file) {
   if (!a) throw new Error('這個瀏覽器不支援播放音樂');
   const ab = await file.arrayBuffer();
   try {
-    return await a.decodeAudioData(ab);
+    // 用 callback 寫法：舊版 iPhone Safari 的 decodeAudioData 不回傳 Promise
+    return await new Promise((resolve, reject) => {
+      const r = a.decodeAudioData(ab, resolve, reject);
+      if (r && typeof r.then === 'function') r.then(resolve, reject);
+    });
   } catch {
     throw new Error('讀不到這個音樂檔，請換 mp3 或 m4a 格式');
   }
