@@ -10,7 +10,7 @@ import * as CAM from './cam.js';
 import { getFlag, setFlag } from './storage.js';
 
 /** 版本號：用來確認手機是否拿到最新版（每次更新手機攝影相關程式時改一下） */
-const APP_VERSION = '2026.12.09-3';
+const APP_VERSION = '2026.12.09-4';
 
 
 const app = document.getElementById('app');
@@ -914,7 +914,7 @@ function renderPlayer(id) {
       </section>
       ${
         isMe
-          ? bgmSection(p) + introStyleSection(p)
+          ? introShowSection(p) + bgmSection(p) + introStyleSection(p)
           : introShowSection(p, editable) + (editable && introEditOpen.has(p.id) ? bgmSection(p) + introStyleSection(p) : '')
       }
       <h2 class="section-title">${isMe ? '我的陀螺盒' : '陀螺盒'} ${boxVisible ? `<span class="muted small">（${boxBeys.length} 顆）</span>` : ''}</h2>
