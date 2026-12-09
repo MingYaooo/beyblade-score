@@ -10,7 +10,7 @@ import * as CAM from './cam.js';
 import { getFlag, setFlag } from './storage.js';
 
 /** 版本號：用來確認手機是否拿到最新版（每次更新手機攝影相關程式時改一下） */
-const APP_VERSION = '2026.12.09-2';
+const APP_VERSION = '2026.12.09-3';
 
 
 const app = document.getElementById('app');
@@ -912,8 +912,11 @@ function renderPlayer(id) {
         }
         ${member ? `<div class="muted small">${member.role === 'admin' ? '社團管理者' : '社團成員'}${isMe ? '（這是你）' : ''}</div>` : ''}
       </section>
-      ${editable ? bgmSection(p) : ''}
-      ${editable ? introStyleSection(p) : introShowSection(p)}
+      ${
+        isMe
+          ? bgmSection(p) + introStyleSection(p)
+          : introShowSection(p, editable) + (editable && introEditOpen.has(p.id) ? bgmSection(p) + introStyleSection(p) : '')
+      }
       <h2 class="section-title">${isMe ? '我的陀螺盒' : '陀螺盒'} ${boxVisible ? `<span class="muted small">（${boxBeys.length} 顆）</span>` : ''}</h2>
       ${
         boxVisible
@@ -1007,6 +1010,11 @@ function renderPlayer(id) {
         route();
       },
       introPreview: (el) => previewIntro(p, el.dataset.id),
+      introEdit: () => {
+        if (introEditOpen.has(p.id)) introEditOpen.delete(p.id);
+        else introEditOpen.add(p.id);
+        route();
+      },
       bgmPick: (el) => {
         BGM.stopPreview();
         S.savePlayer({ ...p, bgm: { kind: 'preset', id: el.dataset.id } });
@@ -1797,7 +1805,10 @@ async function onBattleFile(el) {
 }
 
 /** 別人的資料頁：唯讀的出場設定，可以試聽／預覽 */
-function introShowSection(p) {
+/** 管理者在別人頁面上展開了「修改出場設定」的玩家 */
+const introEditOpen = new Set();
+
+function introShowSection(p, canEdit = false) {
   const b = p.bgm;
   const style = p.introStyle || INTRO_DEFAULT;
   const custom = b?.kind === 'custom';
@@ -1815,7 +1826,10 @@ function introShowSection(p) {
     : preset
       ? `<button type="button" class="bgm-play" data-action="bgmPreview" data-id="${preset}" title="試聽">▶</button>`
       : '';
-  return `<h2 class="section-title">出場設定</h2>
+  const editBtn = canEdit
+    ? `<button type="button" class="btn small" data-action="introEdit">${introEditOpen.has(p.id) ? '收起修改' : '✎ 修改'}</button>`
+    : '';
+  return `<h2 class="section-title section-row">出場設定 ${editBtn}</h2>
     <section class="card bgm-card">
       <div class="bgm-list">
         <div class="bgm-opt"><span class="bgm-pick"><span>🎵</span><span><b data-bgmshowname>${esc(custom ? '自訂音樂' : preset ? BGM.presetName(preset) : '沒有選（依出場位置自動配曲）')}</b><small>出場 BGM</small></span></span>${bgmBtn}</div>
