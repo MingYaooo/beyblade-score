@@ -492,6 +492,7 @@ export function playIntro({ players, h2h = null, battleBgm = { kind: 'preset', i
   const music = createMusic();
   music.setMuted(muted);
   players.forEach((p) => music.preload(p.bgm));
+  music.preload(battleBgm);
   let i = 0;
   let paused = false;
   let timer = null;

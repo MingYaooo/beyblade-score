@@ -83,22 +83,33 @@ const SONGS = {
     lead: 'square',
     leadOct: 12,
   },
+  // 開戰曲：快板、破音低音騎兵節奏＋強力和弦、Am → F → G → E（和聲小調的史詩感）
   battle: {
-    bpm: 140,
+    bpm: 168,
     chords: [
-      [45, 'm'],
       [45, 'm'],
       [41, ''],
       [43, ''],
+      [40, ''],
     ],
-    kick: [1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0],
-    snare: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1],
-    hat: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-    bass: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 12, 12],
-    arp: [12, X, 12, X, 15, X, 12, X, 19, X, 17, X, 15, X, 14, X],
+    kick: [1, 0, 0, 1, 1, 0, 1, 0, 1, 0, 0, 1, 1, 0, 1, 1],
+    snare: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
+    snareFill: [0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 1, 1, 1, 1],
+    hat: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0],
+    bass: [0, X, 0, 0, 0, X, 0, 0, 0, X, 0, 0, 0, X, 12, 0],
+    stab: [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    arp: [12, X, 12, 15, 19, X, 15, X, 24, X, 19, X, 15, X, 12, X],
+    arpBars: [
+      [12, X, 12, 15, 19, X, 15, X, 24, X, 19, X, 15, X, 12, X],
+      [12, X, 15, 19, 24, X, 19, X, 15, X, 19, X, 24, X, X, X],
+      [19, X, 15, X, 12, X, 15, 19, 24, X, X, X, 19, X, 15, X],
+      [12, 15, 19, 15, 12, 15, 19, 24, 24, X, 19, X, 24, X, 27, X],
+    ],
     lead: 'sawtooth',
     leadOct: 12,
     pad: true,
+    dist: true,
+    crash: true,
   },
 };
 
@@ -131,6 +142,24 @@ function startSong(a, out, song) {
   let i = 0;
   const duck = a.createGain(); // 側鏈：大鼓時其他聲音壓低
   duck.connect(out);
+  // 破音（低音、強力和弦用）
+  let drive = duck;
+  if (song.dist) {
+    const sh = a.createWaveShaper();
+    const curve = new Float32Array(1024);
+    for (let k = 0; k < curve.length; k++) {
+      const x = (k / (curve.length - 1)) * 2 - 1;
+      curve[k] = Math.tanh(x * 4);
+    }
+    sh.curve = curve;
+    const lp = a.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 3800;
+    const g = a.createGain();
+    g.gain.value = 0.55;
+    sh.connect(lp).connect(g).connect(duck);
+    drive = sh;
+  }
 
   const env = (g, t, peak, dur) => {
     g.gain.setValueAtTime(0.0001, t);
@@ -183,7 +212,7 @@ function startSong(a, out, song) {
     s.start(t, Math.random() * 0.5);
     s.stop(t + 0.15);
   };
-  const synth = (t, freq, type, dur, peak, cutoff) => {
+  const synth = (t, freq, type, dur, peak, cutoff, dest = duck) => {
     const o = a.createOscillator();
     o.type = type;
     o.frequency.value = freq;
@@ -193,9 +222,35 @@ function startSong(a, out, song) {
     f.frequency.exponentialRampToValueAtTime(Math.max(200, cutoff / 4), t + dur);
     const g = a.createGain();
     env(g, t, peak, dur);
-    o.connect(f).connect(g).connect(duck);
+    o.connect(f).connect(g).connect(dest);
     o.start(t);
     o.stop(t + dur + 0.05);
+  };
+  // 強力和弦（根音＋五度＋八度，破音）
+  const stab = (t, root, dur) => {
+    for (const iv of [0, 7, 12]) synth(t, N(root + iv), 'sawtooth', dur, 0.16, 2600, drive);
+  };
+  // 段落開頭：鈸＋低頻重擊
+  const crash = (t) => {
+    const s = a.createBufferSource();
+    s.buffer = noise(a);
+    s.loop = true;
+    const f = a.createBiquadFilter();
+    f.type = 'highpass';
+    f.frequency.value = 4500;
+    const g = a.createGain();
+    env(g, t, 0.22, 1.6);
+    s.connect(f).connect(g).connect(out);
+    s.start(t);
+    s.stop(t + 1.7);
+    const o = a.createOscillator();
+    const g2 = a.createGain();
+    o.frequency.setValueAtTime(90, t);
+    o.frequency.exponentialRampToValueAtTime(28, t + 0.7);
+    env(g2, t, 0.8, 0.8);
+    o.connect(g2).connect(out);
+    o.start(t);
+    o.stop(t + 0.85);
   };
   const pad = (t, root, q, dur) => {
     for (const iv of [0, third(q), 7, 12]) {
@@ -222,12 +277,15 @@ function startSong(a, out, song) {
       const bar = Math.floor(i / 16) % song.chords.length;
       const [root, q] = song.chords[bar];
       const t = next;
+      const lastBar = bar === song.chords.length - 1;
+      if (song.crash && s === 0 && bar === 0) crash(t);
       if (song.kick[s]) kick(t);
-      if (song.snare[s]) snare(t);
+      if ((lastBar && song.snareFill ? song.snareFill : song.snare)[s]) snare(t);
       if (song.hat[s]) hat(t, s % 4 === 2);
       const b = song.bass[s];
-      if (b !== X) synth(t, N(root - 12 + b), 'sawtooth', step * 1.6, 0.32, 900);
-      const ar = song.arp[s];
+      if (b !== X) synth(t, N(root - 12 + b), 'sawtooth', step * (song.dist ? 0.9 : 1.6), song.dist ? 0.5 : 0.32, song.dist ? 1400 : 900, song.dist ? drive : duck);
+      if (song.stab?.[s]) stab(t, root, step * 5);
+      const ar = (song.arpBars ? song.arpBars[bar] : song.arp)[s];
       if (ar !== X) {
         // 旋律依和弦調整：小調用小三度，大調用大三度
         const iv = ar % 12 === 3 || ar % 12 === 4 ? third(q) + (ar - (ar % 12)) : ar;
@@ -259,13 +317,43 @@ async function decode(a, url) {
 }
 
 /** 音樂播放器：可交叉淡入淡出切換曲子 */
+/**
+ * 軟性限幅：0.65 以下原封不動，超過的部分圓滑地壓到 0.9 以下（留空間給濾波過衝），保證不會破音
+ * （WaveShaper 只吃 -1～1 的輸入，所以先縮一半、曲線再放回來，可處理到 2 倍音量）
+ */
+function softLimiter(a) {
+  const pre = a.createGain();
+  pre.gain.value = 0.5;
+  const sh = a.createWaveShaper();
+  const n = 4096;
+  const curve = new Float32Array(n);
+  for (let k = 0; k < n; k++) {
+    const x = ((k / (n - 1)) * 2 - 1) * 2; // 實際音量 -2～2
+    const ax = Math.abs(x);
+    const y = ax <= 0.65 ? ax : 0.65 + 0.25 * Math.tanh((ax - 0.65) / 0.25);
+    curve[k] = Math.sign(x) * y;
+  }
+  sh.curve = curve;
+  sh.oversample = '2x';
+  pre.connect(sh);
+  return { input: pre, output: sh };
+}
+
 export function createMusic({ volume = 0.7 } = {}) {
   const a = audio();
   if (!a) return { play() {}, stop() {}, setMuted() {}, preload() {} };
   const master = a.createGain();
   master.gain.value = volume;
+  // 限幅器：太大聲的部分自動壓下來，避免破音（預設曲、開戰曲、自訂音樂都適用）
   const comp = a.createDynamicsCompressor();
-  master.connect(comp).connect(a.destination);
+  comp.threshold.value = -8;
+  comp.knee.value = 2;
+  comp.ratio.value = 20;
+  comp.attack.value = 0.002;
+  comp.release.value = 0.2;
+  const lim = softLimiter(a);
+  master.connect(comp).connect(lim.input);
+  lim.output.connect(a.destination);
   let current = null; // { key, gain, stop }
   let token = 0;
 

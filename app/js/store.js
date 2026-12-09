@@ -581,28 +581,41 @@ export function camDelete(id) {
   if (state.mode === 'cloud') cloud.deleteRaw('cams', id);
 }
 
-// ---------- 出場 BGM（自訂曲，一位玩家一份；只在播放時讀取） ----------
+// ---------- 出場 BGM（自訂曲；只在播放時讀取） ----------
+// 每位玩家最多 BGM_SLOTS 首：第 1 格的 id 就是玩家 id（相容舊資料），其他是「玩家id_s2」…
+// 對戰曲目（社團共用、管理者上傳）：battle-1 … battle-BATTLE_SLOTS
+export const BGM_SLOTS = 5;
+export const BATTLE_SLOTS = 5;
+export const bgmSlotId = (playerId, slot = 1) => (slot > 1 ? `${playerId}_s${slot}` : playerId);
+export const battleTrackId = (n) => `battle-${n}`;
 const bgmCache = new Map();
-/** 讀取玩家的自訂 BGM：{ id, url, name, start, seconds } 或 null */
-export async function loadBgm(playerId) {
-  if (bgmCache.has(playerId)) return bgmCache.get(playerId);
+/** 讀取一首自訂曲：{ id, url, name, start, seconds } 或 null */
+export async function loadBgm(id) {
+  if (bgmCache.has(id)) return bgmCache.get(id);
   let clip = null;
-  if (state.mode === 'cloud') clip = await cloud.getOne('bgms', playerId).catch(() => null);
-  else clip = Local.loadLocal().bgms?.[playerId] || null;
-  bgmCache.set(playerId, clip);
+  if (state.mode === 'cloud') clip = await cloud.getOne('bgms', id).catch(() => null);
+  else clip = Local.loadLocal().bgms?.[id] || null;
+  bgmCache.set(id, clip);
   return clip;
 }
-export function saveBgm(playerId, clip) {
-  const p = state.players.get(playerId);
-  const obj = { id: playerId, ...clip, ownerUid: p?.ownerUid || null, updatedAt: Date.now() };
-  bgmCache.set(playerId, obj);
+/** 存一首自訂曲；playerId 是擁有者（對戰曲目不屬於任何玩家，給 null） */
+export function saveBgm(id, clip, playerId = id) {
+  const p = playerId ? state.players.get(playerId) : null;
+  const obj = { id, ...clip, ownerUid: p?.ownerUid || null, updatedAt: Date.now() };
+  bgmCache.set(id, obj);
   persist('bgms', obj);
   return obj;
 }
-export function deleteBgm(playerId) {
-  bgmCache.delete(playerId);
-  unpersist('bgms', playerId);
+export function deleteBgm(id) {
+  bgmCache.set(id, null);
+  unpersist('bgms', id);
 }
+/** 玩家的 5 格自訂曲：[{ slot, clip }] */
+export const loadBgmSlots = (playerId) =>
+  Promise.all(Array.from({ length: BGM_SLOTS }, (_, i) => loadBgm(bgmSlotId(playerId, i + 1)).catch(() => null).then((clip) => ({ slot: i + 1, clip }))));
+/** 社團對戰曲目：[{ n, clip }] */
+export const loadBattleTracks = () =>
+  Promise.all(Array.from({ length: BATTLE_SLOTS }, (_, i) => loadBgm(battleTrackId(i + 1)).catch(() => null).then((clip) => ({ n: i + 1, clip }))));
 
 /** 陀螺資料（自訂陀螺，或內建陀螺的照片；id 與內建陀螺相同時代表覆寫） */
 export function saveBey(b) {

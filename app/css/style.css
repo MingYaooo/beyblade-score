@@ -1000,6 +1000,10 @@ body.intro-open { overflow: hidden; }
 .bgm-play { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line); background: var(--card2); cursor: pointer; flex: none; }
 .bgm-none { padding: 10px 6px; }
 .bgm-actions { margin: 10px 0 4px; }
+.bgm-sub { margin-top: 12px; }
+span.bgm-pick { cursor: default; }
+.bgm-empty { opacity: 0.85; }
+.bgm-empty .btn.small { flex: none; }
 .bgm-trim { display: grid; gap: 8px; }
 .bgm-wave { width: 100%; height: 72px; background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; touch-action: none; cursor: pointer; display: block; }
 .bgm-len { display: flex; align-items: center; gap: 10px; }
