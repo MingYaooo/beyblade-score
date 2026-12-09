@@ -10,7 +10,7 @@ import * as CAM from './cam.js';
 import { getFlag, setFlag } from './storage.js';
 
 /** 版本號：用來確認手機是否拿到最新版（每次更新手機攝影相關程式時改一下） */
-const APP_VERSION = '2026.12.09-1';
+const APP_VERSION = '2026.12.09-2';
 
 
 const app = document.getElementById('app');
@@ -1724,10 +1724,10 @@ function headToHead(ra, rb) {
   return [a, b];
 }
 
-/** 對戰曲目：內建「開戰」＋社團上傳的曲子，每場隨機挑一首 */
+/** 對戰曲目：從社團上傳的曲子每場隨機挑一首（一首都沒有才用內建「開戰」） */
 async function randomBattleBgm() {
   const tracks = (await S.loadBattleTracks().catch(() => [])).filter((x) => x.clip?.url);
-  const pool = [{ kind: 'preset', id: 'battle' }, ...tracks.map((x) => ({ kind: 'custom', url: x.clip.url }))];
+  const pool = tracks.length ? tracks.map((x) => ({ kind: 'custom', url: x.clip.url })) : [{ kind: 'preset', id: 'battle' }];
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
@@ -1738,8 +1738,8 @@ function battleTracksCard() {
     const tracks = await S.loadBattleTracks();
     const el = app.querySelector('[data-battletracks]');
     if (!el) return;
-    el.innerHTML = `<div class="bgm-opt"><span class="bgm-pick"><span>🎵</span><span><b>開戰（內建）</b><small>網頁自己產生的戰鬥音樂</small></span></span>
-        <button type="button" class="bgm-play" data-action="battlePlay" data-n="0" title="試聽">▶</button></div>
+    const none = !tracks.some((x) => x.clip?.url);
+    el.innerHTML = `${none ? '<div class="muted small bgm-none">還沒有上傳對戰曲目，目前會播內建的開戰曲</div>' : ''}
       ${tracks
         .map(({ n, clip }) =>
           clip?.url
@@ -1764,7 +1764,6 @@ function battleTracksCard() {
 const battleTrackHandlers = () => ({
   battlePlay: async (el) => {
     const n = Number(el.dataset.n);
-    if (!n) return BGM.preview({ kind: 'preset', id: 'battle' }, 10);
     const clip = await S.loadBgm(S.battleTrackId(n));
     if (clip?.url) BGM.preview({ kind: 'custom', url: clip.url }, 10);
   },
