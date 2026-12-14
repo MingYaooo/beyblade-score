@@ -10,7 +10,7 @@ import * as CAM from './cam.js';
 import { getFlag, setFlag } from './storage.js';
 
 /** 版本號：用來確認手機是否拿到最新版（每次更新手機攝影相關程式時改一下） */
-const APP_VERSION = '2026.12.09-5';
+const APP_VERSION = '2026.12.15-1';
 
 
 const app = document.getElementById('app');
@@ -726,7 +726,7 @@ function renderHome() {
     <main class="page">
       ${big.length ? `<div class="home-big" style="--cols:${big.length}">${big.join('')}</div>` : ''}
       <div class="home-small">
-        <a class="tile" href="#/players"><span class="tile-ic">${inClubNow() ? '🏠' : '👥'}</span>${esc(teamName())}</a>
+        <a class="tile" href="#/players"><span class="tile-ic">${inClubNow() ? TEAM_CLOUD : '👥'}</span>${esc(teamName())}</a>
         <a class="tile" href="#/beys"><span class="tile-ic">🌀</span>陀螺圖鑑</a>
         <a class="tile" href="#/settings"><span class="tile-ic">☁</span>同步與備份</a>
       </div>
@@ -817,6 +817,18 @@ function addPlayerHandlers(rerender, onAdded, prefix = 'np', { onAddTemp } = {})
     },
   };
 }
+
+/** 首頁戰隊方塊的圖示：紅色雲朵（白框、內有漩渦線） */
+const TEAM_CLOUD = `<svg class="team-cloud" viewBox="0 0 66 42" aria-hidden="true">
+  <defs><linearGradient id="tcGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff5a5a"/><stop offset="0.5" stop-color="#d0141e"/><stop offset="1" stop-color="#860711"/></linearGradient></defs>
+  <path d="M11 36C3 36 2 25 10 23C8 13 20 8 27 14C30 4 46 3 48 13C56 10 64 17 60 25C66 29 62 38 53 37C46 39 40 38 36 36C30 39 18 39 11 36Z" fill="url(#tcGrad)" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/>
+  <g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round">
+    <path d="M10 31C7 30 7 26 10 25.5C13 25 14.5 28 12.5 29.5"/>
+    <path d="M27 17C31 11 41 10 44 16C46 21 40 23 38.5 20"/>
+    <path d="M53 33C58 33 60 28 56.5 26C54 25 52 27.5 54 29"/>
+  </g>
+  <path d="M16 18C19 14 24 13 27 15" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" opacity="0.35"/>
+</svg>`;
 
 function renderRoster() {
   const players = S.listPlayers();

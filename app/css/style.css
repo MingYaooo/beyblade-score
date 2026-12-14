@@ -1184,6 +1184,7 @@ body.is-live { background: #070b16; }
 .tile:hover { background: var(--card2); }
 .tile:active { transform: scale(0.97); }
 .tile-ic { font-size: 2.1rem; line-height: 1; height: 44px; display: grid; place-items: center; }
+.team-cloud { height: 100%; width: auto; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45)); }
 .tile.primary { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #1b0d00; border: 0; }
 .tile.primary .tile-ic { font-size: 2.6rem; font-weight: 400; }
 
