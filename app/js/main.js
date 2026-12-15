@@ -11,7 +11,7 @@ import { getFlag, setFlag } from './storage.js';
 import { drawPodium } from './podium.js';
 
 /** 版本號：用來確認手機是否拿到最新版（每次更新手機攝影相關程式時改一下） */
-const APP_VERSION = '2026.12.16-3';
+const APP_VERSION = '2026.12.16-4';
 
 
 const app = document.getElementById('app');
@@ -501,6 +501,8 @@ function route() {
   }
 }
 window.addEventListener('hashchange', route);
+// 讀回上次選的錄影存檔資料夾
+CAM.restoreFolder().catch(() => {});
 
 function renderLoading(text) {
   mount(`<main class="page center-screen"><div class="spinner" aria-hidden="true"></div><p class="muted">${esc(text)}</p></main>`);
@@ -3278,6 +3280,8 @@ function camModalHtml(url) {
 }
 
 async function openCamHost() {
+  // 按這顆按鈕時順便確認存檔資料夾的權限（手機按結束錄影時電腦沒有人點，沒辦法再跳出詢問）
+  CAM.ensureFolderPermission();
   try {
     if (!camHost) {
       camStateText = '等待手機掃描…';
@@ -3347,6 +3351,7 @@ function closeCamHost() {
 async function toggleRecording(t) {
   if (!camStream) return;
   if (!camRec) {
+    CAM.ensureFolderPermission();
     try {
       camRec = CAM.startRecording(camStream, () => {
         const o = camOverlay || {};

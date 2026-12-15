@@ -7,6 +7,8 @@
 import * as S from './store.js';
 
 const STUN = { urls: 'stun:stun.l.google.com:19302' };
+/** 每秒張數：手機鏡頭不支援 60 的話會自動用它能給的最高張數（通常 30） */
+const FPS = 60;
 
 /**
  * 連線設定：STUN（同網路／一般家用網路）＋ 社團設定的 TURN 轉送伺服器（不同網路、行動網路）
@@ -142,7 +144,7 @@ function lowLatencyReceiver(pc) {
   }
 }
 
-/** 低延遲：傳送端網路變差時降畫質、不要降張數（降張數畫面會卡、延遲累積） */
+/** 低延遲：傳送端網路變差時降畫質、不要降張數（降張數畫面會卡、延遲累積）；60 fps 需要較高頻寬 */
 async function lowLatencySender(pc) {
   for (const sender of pc.getSenders()) {
     if (sender.track?.kind !== 'video') continue;
@@ -151,8 +153,8 @@ async function lowLatencySender(pc) {
       const p = sender.getParameters();
       p.degradationPreference = 'maintain-framerate';
       p.encodings = p.encodings?.length ? p.encodings : [{}];
-      p.encodings[0].maxBitrate = 2_500_000;
-      p.encodings[0].maxFramerate = 30;
+      p.encodings[0].maxBitrate = 4_000_000;
+      p.encodings[0].maxFramerate = FPS;
       await sender.setParameters(p);
     } catch {
       // 舊瀏覽器不支援 setParameters 的這些欄位
@@ -260,7 +262,7 @@ export async function cameraSession(id, { onState, video, onRec }) {
   async function getStream() {
     stream?.getTracks().forEach((t) => t.stop());
     stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } },
+      video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: FPS, max: FPS } },
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true },
     });
     if (video) {
@@ -370,13 +372,13 @@ export function startRecording(stream, getOverlay, getView) {
     }
     drawOverlay(g, W, H, getOverlay?.() || {});
   };
-  const timer = setInterval(draw, 1000 / 30);
+  const timer = setInterval(draw, 1000 / FPS);
 
-  const out = cv.captureStream(30);
+  const out = cv.captureStream(FPS);
   stream.getAudioTracks().forEach((t) => out.addTrack(t));
   const types = ['video/mp4;codecs=avc1,mp4a', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
   const mimeType = types.find((t) => window.MediaRecorder?.isTypeSupported?.(t)) || '';
-  const rec = new MediaRecorder(out, { mimeType, videoBitsPerSecond: 4_000_000 });
+  const rec = new MediaRecorder(out, { mimeType, videoBitsPerSecond: 8_000_000 });
   const chunks = [];
   rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
   rec.start(1000);
@@ -468,18 +470,59 @@ function roundRect(g, x, y, w, h, r) {
 }
 
 // ---------- 存檔 ----------
+// 選過的資料夾記在這台電腦（IndexedDB），下次打開網頁不用再選；
+// 瀏覽器規定重新打開網頁後要再同意一次權限，所以在按「📹 手機攝影」時順便請求（Chrome 可以勾「每次造訪都允許」）
 let dirHandle = null;
+const IDB = 'beyblade-cam';
+function idb(mode, fn) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open(IDB, 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('kv');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const tx = open.result.transaction('kv', mode);
+      const req = fn(tx.objectStore('kv'));
+      tx.oncomplete = () => resolve(req?.result);
+      tx.onerror = () => reject(tx.error);
+    };
+  });
+}
+
 /** Chrome / Edge：選一個資料夾，之後每段影片自動存進去 */
 export async function chooseFolder() {
   if (!window.showDirectoryPicker) throw new Error('這個瀏覽器不能指定資料夾，影片會存到「下載」資料夾');
-  dirHandle = await window.showDirectoryPicker({ mode: 'readwrite', id: 'beyblade-videos' });
+  dirHandle = await window.showDirectoryPicker({ mode: 'readwrite', id: 'beyblade-videos', startIn: 'desktop' });
+  idb('readwrite', (st) => st.put(dirHandle, 'videoDir')).catch(() => {});
   return dirHandle.name;
 }
 export const folderName = () => dirHandle?.name || '';
 
+/** 網頁打開時：讀回上次選的資料夾 */
+export async function restoreFolder() {
+  if (!window.showDirectoryPicker || dirHandle) return folderName();
+  try {
+    dirHandle = (await idb('readonly', (st) => st.get('videoDir'))) || null;
+  } catch {
+    dirHandle = null;
+  }
+  return folderName();
+}
+
+/** 確認還有寫入資料夾的權限；沒有的話請求（要在使用者點按鈕時呼叫才會跳出詢問） */
+export async function ensureFolderPermission() {
+  if (!dirHandle?.queryPermission) return false;
+  try {
+    if ((await dirHandle.queryPermission({ mode: 'readwrite' })) === 'granted') return true;
+    return (await dirHandle.requestPermission({ mode: 'readwrite' })) === 'granted';
+  } catch {
+    return false;
+  }
+}
+
 export async function saveVideo(blob, filename) {
   const safe = filename.replace(/[\\/:*?"<>|]/g, '_');
-  if (dirHandle) {
+  const ok = dirHandle && (await dirHandle.queryPermission?.({ mode: 'readwrite' }).catch(() => 'denied')) === 'granted';
+  if (ok) {
     try {
       const fh = await dirHandle.getFileHandle(safe, { create: true });
       const w = await fh.createWritable();
