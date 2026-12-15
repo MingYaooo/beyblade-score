@@ -1,8 +1,8 @@
 // Beyblade X 官方計分（TAKARA TOMY / WBO 標準）
 
 export const FINISHES = {
-  spin: { key: 'spin', name: 'Spin', zh: '停轉', points: 1 },
-  over: { key: 'over', name: 'Over', zh: '出界', points: 2 },
+  spin: { key: 'spin', name: 'Spin', zh: '轉停', points: 1 },
+  over: { key: 'over', name: 'Over', zh: '擊飛', points: 2 },
   burst: { key: 'burst', name: 'Burst', zh: '爆裂', points: 2 },
   xtreme: { key: 'xtreme', name: 'Xtreme', zh: '極限', points: 3 },
 };

@@ -11,7 +11,7 @@ import { getFlag, setFlag } from './storage.js';
 import { drawPodium } from './podium.js';
 
 /** 版本號：用來確認手機是否拿到最新版（每次更新手機攝影相關程式時改一下） */
-const APP_VERSION = '2026.12.16-4';
+const APP_VERSION = '2026.12.16-5';
 
 
 const app = document.getElementById('app');
@@ -3121,7 +3121,7 @@ function liveScorePanel(t, m, battles) {
           : ''
       }
       <button type="button" class="btn small rp-swapdeck" data-action="lvSwapDeck" data-mid="${m.id}" data-pid="${side === 1 ? m.p1 : m.p2}">${deck ? '↻ 換陀螺' : '選牌組'}</button>
-      <div class="lsp-fins">${FINISH_ORDER.map((k) => `<button class="fin-btn fin-${k}" data-action="lvFinish" data-mid="${m.id}" data-side="${side}" data-type="${k}"><b>${FINISHES[k].name}</b><span>+${FINISHES[k].points}</span></button>`).join('')}</div>
+      <div class="lsp-fins">${FINISH_ORDER.map((k) => `<button class="fin-btn fin-${k}" data-action="lvFinish" data-mid="${m.id}" data-side="${side}" data-type="${k}"><b>${FINISHES[k].name}</b><span>${FINISHES[k].zh} +${FINISHES[k].points}</span></button>`).join('')}</div>
     </div>`;
   const sw = isSwapped(t, m);
   const sideA = sideHtml(1, deck1, sel.s1, usage.used1);
