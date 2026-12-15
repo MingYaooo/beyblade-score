@@ -1,6 +1,6 @@
 import * as T from './core/tournament.js';
 import * as S from './store.js';
-import { FINISHES, FINISH_ORDER, scoreFromBattles, battleWinner } from './core/scoring.js';
+import { FINISHES, FINISH_ORDER, scoreFromBattles, battleWinner, isFoul, foulCount, makeFoul, FOUL_LIMIT } from './core/scoring.js';
 import { computeCareers, emptyCareer } from './core/career.js';
 import { uid } from './core/util.js';
 import * as C from './catalog.js';
@@ -10,7 +10,7 @@ import * as CAM from './cam.js';
 import { getFlag, setFlag } from './storage.js';
 
 /** 版本號：用來確認手機是否拿到最新版（每次更新手機攝影相關程式時改一下） */
-const APP_VERSION = '2026.12.15-2';
+const APP_VERSION = '2026.12.15-3';
 
 
 const app = document.getElementById('app');
@@ -403,7 +403,7 @@ function drawerHtml() {
         ${item('#/', '🏆', '我的比賽')}
         ${S.isAdmin() ? item('#/new', '＋', '建立新比賽') : ''}
         ${S.myPlayerId() ? item('#/me', '🙋', '我的資料與陀螺盒') : ''}
-        ${item('#/players', inClub ? '🏠' : '👥', esc(teamName())).replace('dr-item ', `dr-item ${here.startsWith('#/club') ? 'on ' : ''}`)}
+        ${item('#/players', inClub ? TEAM_CLOUD : '👥', esc(teamName())).replace('dr-item ', `dr-item ${here.startsWith('#/club') ? 'on ' : ''}`)}
         ${item('#/beys', '🌀', '陀螺圖鑑')}
         ${item('#/settings', '☁', '同步與備份')}
       </div>
@@ -1270,7 +1270,7 @@ function beyPicker(title, selected) {
     const chosen = new Set(selected);
     let q = '';
     const results = () => {
-      const list = C.searchCatalog(q).slice(0, 60);
+      const list = C.searchCatalog(q);
       if (!list.length) return '<div class="empty small">找不到，可以到「陀螺圖鑑」新增</div>';
       return list
         .map(
@@ -1564,7 +1564,7 @@ function deckPicker(title, options, current = []) {
     let chosen = current.map((b) => ({ ...b }));
     let q = '';
     const fromCatalog = !options;
-    const pool = () => (fromCatalog ? C.searchCatalog(q).slice(0, 60).map((e) => ({ ref: e.id })) : options);
+    const pool = () => (fromCatalog ? C.searchCatalog(q).map((e) => ({ ref: e.id })) : options);
     const slots = () =>
       [0, 1, 2]
         .map((i) => {
@@ -2700,7 +2700,8 @@ function roundUsage(battles, deck1, deck2) {
   };
   const last = battles[battles.length - 1];
   // 平手：同一組陀螺重打
-  const drawPair = last && last.side === 0 ? { b1: last.b1, b2: last.b2 } : null;
+  // 平手、失誤都還在同一局：預設同一組陀螺（只有真的平手才顯示「平手重打」提示）
+  const drawPair = last && last.side === 0 ? { b1: last.b1, b2: last.b2, foul: isFoul(last) } : null;
   return { used1: used('b1', size1), used2: used('b2', size2), drawPair };
 }
 /** 這局雙方用牌組的第幾顆：剛點選過就用點選的；平手重打用同一組；否則選這一輪還沒用過的第一顆 */
@@ -2765,20 +2766,22 @@ function renderMatch(t, mid) {
       const usage = roundUsage(battles, deck1, deck2);
       const pickSide = (side, deck, idx, name) => {
         const used = side === 1 ? usage.used1 : usage.used2;
-        if (!deck) return `<div class="rp-side"><div class="rp-name">${esc(name)}</div><div class="muted small">（未選牌組）</div></div>`;
+        const pid = side === 1 ? m.p1 : m.p2;
+        const swapBtn = `<button type="button" class="btn small rp-swapdeck" data-action="swapDeck" data-pid="${pid}">${deck ? '↻ 換陀螺' : '選牌組'}</button>`;
+        if (!deck) return `<div class="rp-side"><div class="rp-name">${esc(name)}</div><div class="muted small">（未選牌組）</div>${swapBtn}</div>`;
         return `<div class="rp-side"><div class="rp-name">${esc(name)}</div>
           <div class="rp-beys">${deck
             .map((b, i) => {
               const done = used.has(b.ref) && i !== idx;
-              return `<button type="button" class="rp-bey ${i === idx ? 'on' : ''} ${done ? 'used' : ''}" ${done ? 'disabled title="這一輪已經用過"' : `data-action="pickBey" data-side="${side}" data-i="${i}" title="${esc(b.entry?.name || '')}"`}>${beyImg(b.entry, 'bey-md', b.photo)}</button>`;
+              return `<button type="button" class="rp-bey ${i === idx ? 'on' : ''} ${done ? 'used' : ''}" data-action="pickBey" data-side="${side}" data-i="${i}" title="${esc(b.entry?.name || '')}${done ? '（這一輪用過）' : ''}">${beyImg(b.entry, 'bey-md', b.photo)}</button>`;
             })
             .join('')}</div>
-          <div class="rp-sel">${esc(deck[idx]?.entry?.name || '')}</div></div>`;
+          <div class="rp-sel">${esc(deck[idx]?.entry?.name || '')}</div>${swapBtn}</div>`;
       };
       const roundBeys =
         deck1 || deck2
           ? `<div class="round-pick">
-          <div class="rp-head">第 ${battles.filter((x) => x.side !== 0).length + 1} 局：點選雙方這局上場的陀螺${usage.drawPair ? '（平手重打，預設同一組）' : ''}<br><span class="tiny">同一輪 3 顆不重複，用過的會變暗；3 顆都打完會開始新的一輪</span></div>
+          <div class="rp-head">第 ${battles.filter((x) => x.side !== 0).length + 1} 局：點選雙方這局上場的陀螺${usage.drawPair && !usage.drawPair.foul ? '（平手重打，預設同一組）' : ''}<br><span class="tiny">這一輪用過的會變暗（還是可以選）；「↻ 換陀螺」可以換牌組裡的陀螺</span></div>
           <div class="rp-sides">${pickSide(1, deck1, sel.s1, n1)}<div class="rp-vs">VS</div>${pickSide(2, deck2, sel.s2, n2)}</div>
         </div>`
           : '';
@@ -2799,6 +2802,8 @@ function renderMatch(t, mid) {
         .map((b, i) => {
           // 平手不算一局：平手那筆顯示成「第 N 局 平手」，重打後才是真正的第 N 局
           const no = battles.slice(0, i).filter((x) => x.side !== 0).length + 1;
+          if (isFoul(b))
+            return `<li class="log-foul"><span class="muted">第 ${no} 局</span><span>⚠ ${esc(b.foul === 1 ? n1 : n2)} 失誤</span>${logBeys(i)}${b.pen ? `<span class="fin fin-foul">${esc(b.foul === 1 ? n2 : n1)} +1</span>` : ''}</li>`;
           return b.side === 0
             ? `<li><span class="muted">第 ${no} 局</span><span>平手（重打）</span>${logBeys(i)}</li>`
             : `<li><span class="muted">第 ${no} 局</span><span>${esc(b.side === 1 ? n1 : n2)}</span>${logBeys(i)}<span class="fin fin-${b.type}">${FINISHES[b.type].name} +${FINISHES[b.type].points}</span></li>`;
@@ -2825,13 +2830,15 @@ function renderMatch(t, mid) {
 
   const lead1 = s1 > s2;
   const lead2 = s2 > s1;
+  const canFoul = mode === 'battle' && !r && !locked && m.status === 'ready';
+  foulWatch(t, m, battles);
   mount(
     `${topbar(T.matchLabel(m), { back, sub: t.name })}
     <main class="page match-page">
       <div class="scoreboard">
-        <div class="sb-side ${lead1 ? 'lead' : ''} ${r && r.winner === m.p1 ? 'winner' : ''}">${playerAvatar(t, m.p1, 'av-lg')}<div class="sb-name">${esc(n1)}</div><div class="sb-score">${s1}</div></div>
+        <div class="sb-side ${lead1 ? 'lead' : ''} ${r && r.winner === m.p1 ? 'winner' : ''}">${playerAvatar(t, m.p1, 'av-lg')}<div class="sb-name">${esc(n1)}</div><div class="sb-score">${s1}</div>${canFoul ? foulBtn(battles, 1, 'foul') : ''}</div>
         <div class="sb-mid"><span>先到</span><b>${target}</b><span>分</span></div>
-        <div class="sb-side ${lead2 ? 'lead' : ''} ${r && r.winner === m.p2 ? 'winner' : ''}">${playerAvatar(t, m.p2, 'av-lg')}<div class="sb-name">${esc(n2)}</div><div class="sb-score">${s2}</div></div>
+        <div class="sb-side ${lead2 ? 'lead' : ''} ${r && r.winner === m.p2 ? 'winner' : ''}">${playerAvatar(t, m.p2, 'av-lg')}<div class="sb-name">${esc(n2)}</div><div class="sb-score">${s2}</div>${canFoul ? foulBtn(battles, 2, 'foul') : ''}</div>
       </div>
       ${
         locked
@@ -2848,6 +2855,8 @@ function renderMatch(t, mid) {
         matchMode[`${t.id}/${mid}`] = el.dataset.value;
         route();
       },
+      foul: (el) => recordFoul(t, mid, Number(el.dataset.side)),
+      swapDeck: (el) => swapDeckFlow(t, mid, el.dataset.pid),
       pickBey: (el) => {
         const cur = roundSelOf(t.id, mid, battles, deck1, deck2);
         roundSel[`${t.id}/${mid}`] = { ...cur, [`s${el.dataset.side}`]: Number(el.dataset.i), n: battles.length };
@@ -2953,6 +2962,7 @@ function lastEvent(t, m) {
   const battles = m.result?.battles?.length ? m.result.battles : m.live?.battles || [];
   const b = battles[battles.length - 1];
   if (!b) return '';
+  if (isFoul(b)) return `<span class="ev ev-foul">⚠ ${esc(nameOf(t, b.foul === 1 ? m.p1 : m.p2))} 失誤${b.pen ? `・${esc(nameOf(t, b.foul === 1 ? m.p2 : m.p1))} +1` : ''}</span>`;
   if (b.side === 0) return '<span class="ev">平手・重打</span>';
   const who = nameOf(t, b.side === 1 ? m.p1 : m.p2);
   return `<span class="ev">${esc(who)} <span class="fin fin-${b.type}">${FINISHES[b.type].name} +${FINISHES[b.type].points}</span></span>`;
@@ -2972,9 +2982,10 @@ function liveMatchCard(t, m, hot) {
     const deck = deckOf(t, id);
     if (!deck) return '';
     const usedRef = lastB ? (id === m.p1 ? lastB.b1 : lastB.b2) : null;
-    return `<div class="lv-deck">${deck.map((b) => `<span class="${!r && b.ref === usedRef ? 'now' : ''}">${beyImg(b.entry, '', b.photo)}</span>`).join('')}</div>`;
+    return `<div class="lv-deck">${deck.map((b, i) => `<span class="mask-slot ${!r && b.ref === usedRef ? 'now' : ''}" data-no="${i + 1}">${beyImg(b.entry, '', b.photo)}</span>`).join('')}</div>`;
   };
-  const side = (id, sc, win, tag) => `<div class="lv-side ${win ? 'win' : ''}"><div class="lv-sidetag ${tag[0].toLowerCase()}">${tag}</div>${playerAvatar(t, id, 'av-live')}<div class="lv-name">${esc(nameOf(t, id))}</div><div class="lv-score">${sc}</div>${deckRow(id)}</div>`;
+  const fouls = (id) => (!r && m.status === 'ready' ? foulBtn(battles, id === m.p1 ? 1 : 2, S.isAdmin() ? 'lvFoul' : null, m.id) : '');
+  const side = (id, sc, win, tag) => `<div class="lv-side ${win ? 'win' : ''}"><div class="lv-sidetag ${tag[0].toLowerCase()}">${tag}</div>${playerAvatar(t, id, 'av-live')}<div class="lv-name">${esc(nameOf(t, id))}</div><div class="lv-score">${sc}</div>${fouls(id)}${deckRow(id)}</div>`;
   const sw = isSwapped(t, m);
   const left = sw ? side(m.p2, s2, r && r.winner === m.p2, 'X SIDE') : side(m.p1, s1, r && r.winner === m.p1, 'X SIDE');
   const right = sw ? side(m.p1, s1, r && r.winner === m.p1, 'B SIDE') : side(m.p2, s2, r && r.winner === m.p2, 'B SIDE');
@@ -3010,11 +3021,12 @@ function liveScorePanel(t, m, battles) {
           ? `<div class="lsp-beys">${deck
               .map((b, i) => {
                 const done = used.has(b.ref) && i !== idx;
-                return `<button type="button" class="rp-bey ${i === idx ? 'on' : ''} ${done ? 'used' : ''}" ${done ? 'disabled' : `data-action="lvPick" data-mid="${m.id}" data-side="${side}" data-i="${i}"`} title="${esc(b.entry?.name || '')}">${beyImg(b.entry, 'bey-md', b.photo)}</button>`;
+                return `<button type="button" class="rp-bey mask-slot ${i === idx ? 'on' : ''} ${done ? 'used' : ''}" data-no="${i + 1}" data-action="lvPick" data-mid="${m.id}" data-side="${side}" data-i="${i}" title="${liveMask ? `第 ${i + 1} 顆` : esc(b.entry?.name || '')}">${beyImg(b.entry, 'bey-md', b.photo)}</button>`;
               })
               .join('')}</div>`
           : ''
       }
+      <button type="button" class="btn small rp-swapdeck" data-action="lvSwapDeck" data-mid="${m.id}" data-pid="${side === 1 ? m.p1 : m.p2}">${deck ? '↻ 換陀螺' : '選牌組'}</button>
       <div class="lsp-fins">${FINISH_ORDER.map((k) => `<button class="fin-btn fin-${k}" data-action="lvFinish" data-mid="${m.id}" data-side="${side}" data-type="${k}"><b>${FINISHES[k].name}</b><span>+${FINISHES[k].points}</span></button>`).join('')}</div>
     </div>`;
   const sw = isSwapped(t, m);
@@ -3040,6 +3052,7 @@ let camRecTimer = null;
 let camOverlay = {};
 let camStateText = '';
 let liveSideHidden = getFlag('liveSideHidden') === '1'; // 大螢幕右邊的排名是否收起
+let liveMask = getFlag('liveMask') === '1'; // 大螢幕把陀螺遮起來（預設不遮）
 let camTid = null; // 大螢幕目前顯示的比賽（手機遙控錄影時用來命名檔案）
 // 攝影機畫面的顯示方式（記在這台電腦）：rot = 旋轉角度，fill = 填滿畫面
 let camView = (() => {
@@ -3135,7 +3148,13 @@ function overlayOf(t, st) {
   const last = battles[battles.length - 1];
   const n1 = nameOf(t, m.p1);
   const n2 = nameOf(t, m.p2);
-  const event = last ? (last.side === 0 ? '平手・重打' : `${last.side === 1 ? n1 : n2} ${FINISHES[last.type].name} +${FINISHES[last.type].points}`) : '';
+  const event = last
+    ? isFoul(last)
+      ? `${last.foul === 1 ? n1 : n2} 失誤${last.pen ? `・${last.foul === 1 ? n2 : n1} +1` : ''}`
+      : last.side === 0
+        ? '平手・重打'
+        : `${last.side === 1 ? n1 : n2} ${FINISHES[last.type].name} +${FINISHES[last.type].points}`
+    : '';
   const decided = battles.filter((x) => x.side !== 0).length;
   const b1 = sel && deck1 ? deck1[sel.s1]?.entry?.name : '';
   const b2 = sel && deck2 ? deck2[sel.s2]?.entry?.name : '';
@@ -3380,6 +3399,125 @@ function liveRecord(t, mid, side, type) {
   route();
 }
 
+/** 記一次失誤（比賽頁和大螢幕共用）；同一局滿 2 次對手 +1 分 */
+function recordFoul(t, mid, side) {
+  const st = T.getState(t);
+  const m = st.matches.find((x) => x.id === mid);
+  if (!m || m.status !== 'ready' || (side !== 1 && side !== 2)) return;
+  vibrate();
+  const battles = m.live?.battles || [];
+  const deck1 = deckOf(t, m.p1);
+  const deck2 = deckOf(t, m.p2);
+  const sel = roundSelOf(t.id, mid, battles, deck1, deck2);
+  const nb = makeFoul(battles, side);
+  if (deck1?.[sel.s1]) nb.b1 = deck1[sel.s1].ref;
+  if (deck2?.[sel.s2]) nb.b2 = deck2[sel.s2].ref;
+  if (!battles.length) S.revealDecks(t, [m.p1, m.p2]);
+  const next = [...battles, nb];
+  if (nb.pen && battleWinner(next, m.target)) {
+    const [a, b] = scoreFromBattles(next);
+    T.recordResult(t, mid, { score1: a, score2: b, mode: 'battle', battles: next });
+    liveScoring = null;
+  } else T.setLive(t, mid, next);
+  S.saveTournament(t);
+  careerCache = null;
+  route();
+}
+
+/** 比賽中換牌組的陀螺（管理者）；換完這局的選擇重新計算 */
+async function swapDeckFlow(t, mid, pid) {
+  await editDeckFlow(t, pid);
+  delete roundSel[`${t.id}/${mid}`];
+  route();
+}
+
+/** 計分板上的失誤按鈕＋燈號（action 為 null 時只顯示燈號） */
+function foulBtn(battles, side, action, mid = '') {
+  const n = foulCount(battles, side);
+  const dots = Array.from({ length: FOUL_LIMIT }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('');
+  if (!action) return n ? `<div class="foul-btn view"><span class="foul-dots">${dots}</span>失誤</div>` : '';
+  return `<button type="button" class="foul-btn ${n ? 'warn' : ''}" data-action="${action}" data-side="${side}" ${mid ? `data-mid="${mid}"` : ''} title="同一局失誤 ${FOUL_LIMIT} 次，對手 +1 分">⚠ 失誤 <span class="foul-dots">${dots}</span></button>`;
+}
+
+/** 看到新的失誤紀錄就跳警告（記錄的裝置和大螢幕都會跳） */
+const foulSeen = new Map();
+function foulWatch(t, m, battles) {
+  const key = `${t.id}/${m.id}`;
+  const prev = foulSeen.get(key);
+  foulSeen.set(key, battles.length);
+  if (prev === undefined || battles.length <= prev) return;
+  const last = battles[battles.length - 1];
+  if (!isFoul(last)) return;
+  const who = nameOf(t, last.foul === 1 ? m.p1 : m.p2);
+  const opp = nameOf(t, last.foul === 1 ? m.p2 : m.p1);
+  showFoulAlert(who, last.pen ? opp : null, last.pen ? FOUL_LIMIT : foulCount(battles, last.foul));
+}
+
+let foulTimer = null;
+function showFoulAlert(who, penTo, count) {
+  document.querySelector('.foul-alert')?.remove();
+  clearTimeout(foulTimer);
+  const el = document.createElement('div');
+  el.className = `foul-alert ${penTo ? 'pen' : ''}`;
+  el.innerHTML = `<div class="fa-tape top"></div>
+    <div class="fa-box">
+      <div class="fa-icon">⚠</div>
+      <div class="fa-title">${penTo ? 'PENALTY!' : 'FOUL!'}</div>
+      <div class="fa-who">${esc(who)} 失誤 <b>${count} / ${FOUL_LIMIT}</b></div>
+      ${penTo ? `<div class="fa-pen">${esc(penTo)} ＋1 分！</div>` : '<div class="fa-sub">再失誤一次，對手得 1 分</div>'}
+    </div>
+    <div class="fa-tape bottom"></div>`;
+  el.addEventListener('click', () => el.remove());
+  document.body.appendChild(el);
+  foulTimer = setTimeout(() => el.remove(), penTo ? 3200 : 2400);
+  foulSound(!!penTo);
+}
+
+/** 警報聲：嗚～嗚～警笛，罰分時再加一聲低沉的蜂鳴 */
+let foulAudio = null;
+function foulSound(pen) {
+  try {
+    foulAudio ??= new (window.AudioContext || window.webkitAudioContext)();
+    const a = foulAudio;
+    if (a.state === 'suspended') a.resume();
+    const t0 = a.currentTime + 0.02;
+    const out = a.createGain();
+    out.gain.value = 0.22;
+    out.connect(a.destination);
+    const reps = pen ? 3 : 2;
+    for (let i = 0; i < reps; i++) {
+      const o = a.createOscillator();
+      const g = a.createGain();
+      o.type = 'square';
+      const s = t0 + i * 0.42;
+      o.frequency.setValueAtTime(880, s);
+      o.frequency.linearRampToValueAtTime(1320, s + 0.18);
+      o.frequency.linearRampToValueAtTime(880, s + 0.36);
+      g.gain.setValueAtTime(0, s);
+      g.gain.linearRampToValueAtTime(1, s + 0.02);
+      g.gain.setValueAtTime(1, s + 0.33);
+      g.gain.linearRampToValueAtTime(0, s + 0.38);
+      o.connect(g).connect(out);
+      o.start(s);
+      o.stop(s + 0.4);
+    }
+    if (pen) {
+      const s = t0 + reps * 0.42;
+      const o = a.createOscillator();
+      const g = a.createGain();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(110, s);
+      g.gain.setValueAtTime(1.2, s);
+      g.gain.exponentialRampToValueAtTime(0.01, s + 0.9);
+      o.connect(g).connect(out);
+      o.start(s);
+      o.stop(s + 0.92);
+    }
+  } catch {
+    // 不支援音效就算了
+  }
+}
+
 let introPlayed = '';
 function renderLive(t, params = new URLSearchParams()) {
   const st = T.getState(t);
@@ -3399,6 +3537,7 @@ function renderLive(t, params = new URLSearchParams()) {
   else if (st.action?.type === 'startPlayoff') main += `<div class="lv-wait">預賽結束！前 ${st.action.count} 名即將進入${st.action.count === 2 ? '冠軍戰' : '淘汰賽'}</div>`;
 
   const showNow = ready.length ? ready : justDone;
+  for (const m of showNow) foulWatch(t, m, m.result?.battles?.length ? m.result.battles : m.live?.battles || []);
   if (showNow.length) main += `<h2 class="lv-h">${ready.length ? '目前對戰' : '剛剛結束'}</h2><div class="lv-grid">${showNow.map((m) => liveMatchCard(t, m, m.id === hotId)).join('')}</div>`;
   const others = recent.filter((m) => !showNow.includes(m));
   if (others.length)
@@ -3425,11 +3564,12 @@ function renderLive(t, params = new URLSearchParams()) {
   const syncText = stt.mode === 'cloud' ? (stt.offline ? '○ 離線中' : '● 即時同步中') : '本機模式（不會即時同步）';
   const stage = st.finished ? '比賽結束' : t.format === 'swiss' ? `第 ${t.swissRound} / ${t.settings.swissRounds} 輪` : `已完成 ${st.doneCount} 場`;
   mount(
-    `<div class="live">
+    `<div class="live ${liveMask ? 'mask-beys' : ''}">
       <header class="live-head">
         <a class="live-exit" href="#/t/${t.id}" title="離開大螢幕模式">‹</a>
         <div class="live-title"><h1>${esc(t.name)}</h1><small>${esc(settingsLine(t))}・${esc(stage)}</small></div>
         <span class="live-sync ${stt.mode === 'cloud' && !stt.offline ? 'on' : ''}">${syncText}</span>
+        <button class="live-fs live-side-btn ${liveMask ? 'on' : ''}" data-action="toggleMask" title="把陀螺遮起來，避免投影時被看到">🙈 遮住陀螺${liveMask ? ' ✓' : ''}</button>
         <button class="live-fs live-side-btn ${liveSideHidden ? '' : 'on'}" data-action="toggleSide" title="顯示／隱藏右邊的排名">📊 排名${liveSideHidden ? '' : ' ✓'}</button>
         ${document.fullscreenEnabled ? '<button class="live-fs" data-action="fullscreen" title="全螢幕">⛶</button>' : ''}
       </header>
@@ -3439,6 +3579,13 @@ function renderLive(t, params = new URLSearchParams()) {
       </div>
     </div>`,
     {
+      toggleMask: () => {
+        liveMask = !liveMask;
+        setFlag('liveMask', liveMask ? '1' : null);
+        route();
+      },
+      lvFoul: (el) => recordFoul(t, el.dataset.mid, Number(el.dataset.side)),
+      lvSwapDeck: (el) => swapDeckFlow(t, el.dataset.mid, el.dataset.pid),
       toggleSide: () => {
         liveSideHidden = !liveSideHidden;
         setFlag('liveSideHidden', liveSideHidden ? '1' : null);

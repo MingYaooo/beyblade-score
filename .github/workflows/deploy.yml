@@ -46,17 +46,30 @@ jobs:
           npx --yes firebase-tools@13.29.1 deploy --only firestore:rules --project beyblade-score --non-interactive
           rm -f "$RUNNER_TEMP/sa.json"
 
-  deploy:
-    needs: [test, rules]
+  # 打包網站檔案（和部署分開兩個 job：同一個 job 上傳完馬上部署，GitHub 常常還查不到剛上傳的檔案）
+  build:
+    needs: test
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: app
+
+  deploy:
+    needs: [build, rules]
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url || steps.retry.outputs.page_url }}
+    steps:
       - id: deployment
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      # 偶爾還是查不到檔案（No artifacts named "github-pages"），等一下再試一次
+      - if: steps.deployment.outcome == 'failure'
+        run: sleep 30
+      - id: retry
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4

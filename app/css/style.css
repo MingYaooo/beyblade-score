@@ -1023,7 +1023,9 @@ span.bgm-pick { cursor: default; }
 .rp-bey { padding: 2px; border-radius: 50%; border: 0; background: none; cursor: pointer; opacity: 0.45; transition: 0.15s; }
 .rp-bey .bey-img { --s: 44px; }
 .rp-bey.on { opacity: 1; box-shadow: 0 0 0 3px var(--accent), 0 0 12px rgba(255, 122, 26, 0.6); }
-.rp-bey.used { opacity: 0.18; filter: grayscale(1); cursor: not-allowed; }
+.rp-bey.used { opacity: 0.25; filter: grayscale(1); }
+.rp-bey.used:hover { opacity: 0.6; }
+.rp-swapdeck { margin-top: 6px; }
 .rp-sel { font-size: 0.78rem; font-weight: 700; color: var(--accent2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rp-vs { color: var(--muted); font-weight: 800; font-size: 0.8rem; }
 
@@ -1163,6 +1165,7 @@ body.is-live { background: #070b16; }
 .dr-item:hover { background: var(--card); }
 .dr-item.on { background: rgba(255, 122, 26, 0.15); color: var(--accent); }
 .dr-ic { width: 1.5em; text-align: center; }
+.dr-ic .team-cloud { height: 1.15em; vertical-align: -0.2em; }
 
 /* ---------- 首頁大圖示方塊 ---------- */
 .home-big { display: grid; grid-template-columns: repeat(var(--cols, 2), 1fr); gap: 10px; margin: 4px 0 10px; }
@@ -1346,3 +1349,42 @@ body.is-live { background: #070b16; }
 }
 /* App 內建瀏覽器（LINE、FB…）提示 */
 .inapp-box { text-align: left; background: rgba(255, 176, 32, 0.12); border: 1px solid rgba(255, 176, 32, 0.5); color: var(--text); padding: 12px; border-radius: 12px; line-height: 1.6; font-size: 0.9rem; margin: 8px 0; }
+
+/* ---------- 失誤 ---------- */
+.foul-btn { margin-top: 6px; display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 99px; border: 1.5px solid rgba(255, 77, 77, 0.55); background: rgba(255, 77, 77, 0.1); color: #ff8a8a; font-weight: 800; font-size: 0.82rem; cursor: pointer; }
+.foul-btn:active { transform: scale(0.95); }
+.foul-btn.warn { background: rgba(255, 77, 77, 0.25); color: #fff; border-color: #ff4d4d; box-shadow: 0 0 12px rgba(255, 77, 77, 0.5); }
+.foul-btn.view { cursor: default; }
+.foul-dots { display: inline-flex; gap: 3px; }
+.foul-dots i { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid #ff6b6b; }
+.foul-dots i.on { background: #ff3b3b; box-shadow: 0 0 6px #ff3b3b; }
+.lv-side .foul-btn { font-size: clamp(0.8rem, 1.1vw, 1.05rem); }
+.ev-foul { color: #ff8a8a; }
+.fin-foul { background: rgba(255, 77, 77, 0.2); color: #ff9a9a; }
+.log-foul { color: #ffb0b0; }
+
+.foul-alert { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; pointer-events: auto; animation: fa-flash 0.35s steps(2) 0s 5; background: rgba(120, 0, 0, 0.55); backdrop-filter: blur(2px); }
+.foul-alert.pen { background: rgba(160, 0, 0, 0.7); }
+.fa-box { text-align: center; color: #fff; padding: 4vmin 8vmin; border-radius: 24px; background: radial-gradient(circle at 50% 30%, #ff3b3b, #8a0000 70%); border: 4px solid #ffd23f; box-shadow: 0 0 60px rgba(255, 40, 40, 0.9), inset 0 0 30px rgba(0, 0, 0, 0.35); animation: fa-pop 0.5s cubic-bezier(0.2, 1.6, 0.4, 1) both, fa-shake 0.45s 0.5s 3; }
+.fa-icon { font-size: 14vmin; line-height: 1; filter: drop-shadow(0 0 16px #ffd23f); animation: fa-blink 0.3s steps(2) infinite; }
+.fa-title { font-size: 13vmin; font-weight: 900; font-style: italic; letter-spacing: 0.04em; line-height: 1; text-shadow: 0 6px 0 #5a0000, 0 0 30px #ffd23f; }
+.fa-who { font-size: 5vmin; font-weight: 800; margin-top: 2vmin; }
+.fa-who b { color: #ffd23f; }
+.fa-sub { font-size: 3vmin; opacity: 0.85; margin-top: 1vmin; }
+.fa-pen { font-size: 7vmin; font-weight: 900; color: #ffd23f; margin-top: 1.5vmin; text-shadow: 0 0 20px #ffd23f; animation: fa-pop 0.5s 0.4s cubic-bezier(0.2, 1.6, 0.4, 1) both; }
+.fa-tape { position: absolute; left: -10%; right: -10%; height: 7vmin; background: repeating-linear-gradient(-45deg, #ffd23f 0 4vmin, #111 4vmin 8vmin); box-shadow: 0 0 20px rgba(0, 0, 0, 0.6); animation: fa-tape 0.6s linear infinite; }
+.fa-tape.top { top: 8vh; transform: rotate(-3deg); }
+.fa-tape.bottom { bottom: 8vh; transform: rotate(3deg); animation-direction: reverse; }
+@keyframes fa-flash { 50% { background: rgba(255, 0, 0, 0.15); } }
+@keyframes fa-pop { from { transform: scale(0.2) rotate(-8deg); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes fa-shake { 0%, 100% { translate: 0; } 20% { translate: -14px 4px; } 40% { translate: 12px -4px; } 60% { translate: -8px 2px; } 80% { translate: 6px 0; } }
+@keyframes fa-blink { 50% { opacity: 0.35; } }
+@keyframes fa-tape { to { background-position: 8vmin 0; } }
+@media (prefers-reduced-motion: reduce) { .foul-alert, .fa-box, .fa-icon, .fa-tape, .fa-pen { animation: none; } }
+
+/* ---------- 大螢幕：遮住陀螺 ---------- */
+.mask-beys .mask-slot { position: relative; }
+.mask-beys .mask-slot .bey-img > * { visibility: hidden; }
+.mask-beys .mask-slot .bey-img { background: repeating-linear-gradient(45deg, #2b3356 0 5px, #222944 5px 10px) !important; filter: none !important; }
+.mask-beys .mask-slot::after { content: '?' ; position: absolute; inset: 0; display: grid; place-items: center; font-weight: 900; color: #c9d3ff; font-size: 1.1em; pointer-events: none; }
+.mask-beys .rp-bey.mask-slot::after { content: attr(data-no); font-size: 1.3rem; }
