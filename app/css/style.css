@@ -1391,3 +1391,7 @@ body.is-live { background: #070b16; }
 .dp-mask { margin-left: auto; }
 .dp-mask.on { background: rgba(255, 122, 26, 0.18); border-color: var(--accent); color: #fff; }
 .mask-beys .deck-slot.mask-slot::after { content: '?'; font-size: 1.2rem; }
+.cam-slow { color: #ffb020 !important; }
+.podium-btn { margin-top: 12px; display: flex; flex-direction: column; gap: 2px; }
+.podium-btn small { font-weight: 500; opacity: 0.8; font-size: 0.75rem; }
+.podium-img { display: block; width: 100%; max-height: 62vh; object-fit: contain; border-radius: 12px; margin: 6px 0 8px; background: #05070f; }

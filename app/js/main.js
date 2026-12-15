@@ -8,9 +8,10 @@ import { playIntro, STYLES as INTRO_STYLES, DEFAULT_STYLE as INTRO_DEFAULT, styl
 import * as BGM from './bgm.js';
 import * as CAM from './cam.js';
 import { getFlag, setFlag } from './storage.js';
+import { drawPodium } from './podium.js';
 
 /** 版本號：用來確認手機是否拿到最新版（每次更新手機攝影相關程式時改一下） */
-const APP_VERSION = '2026.12.16-1';
+const APP_VERSION = '2026.12.16-3';
 
 
 const app = document.getElementById('app');
@@ -144,12 +145,16 @@ const nameOf = (t, id) => {
 };
 
 const AV_COLORS = ['#ff7a1a', '#3d8bff', '#2fc28a', '#ff3d77', '#a46bff', '#ffb020', '#20b8d0', '#e85d3a'];
+/** 沒有照片時頭像的底色（依名字固定） */
+function avColor(name) {
+  let h = 0;
+  for (const ch of String(name || '')) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return AV_COLORS[h % AV_COLORS.length];
+}
 function avatarHtml(name, src, cls = '', fallbackText) {
   if (src) return `<span class="av ${cls}"><img src="${esc(src)}" alt=""></span>`;
   const text = fallbackText ?? (String(name || '?').trim()[0] || '?');
-  let h = 0;
-  for (const ch of String(name || fallbackText || '')) h = (h * 31 + ch.codePointAt(0)) >>> 0;
-  return `<span class="av ${cls}" style="background:${AV_COLORS[h % AV_COLORS.length]}">${esc(text)}</span>`;
+  return `<span class="av ${cls}" style="background:${avColor(name || fallbackText)}">${esc(text)}</span>`;
 }
 function playerAvatar(t, id, cls = '') {
   const p = id && id !== BYE ? pinfo(t, id) : null;
@@ -1644,6 +1649,85 @@ async function editDeckFlow(t, pid) {
   route();
 }
 
+// ---------- 上位圖 ----------
+/** 這場比賽某位選手的勝敗 */
+function recordIn(st, pid) {
+  let w = 0;
+  let l = 0;
+  for (const m of st.matches) {
+    if (m.status !== 'done' || m.p1 === BYE || m.p2 === BYE || (m.p1 !== pid && m.p2 !== pid)) continue;
+    if (m.winner === pid) w++;
+    else l++;
+  }
+  return `${w} 勝 ${l} 敗`;
+}
+
+/** 產生前三名的海報，顯示預覽＋下載／分享 */
+async function showPodium(t) {
+  const st = T.getState(t);
+  if (!st.ranking) return toast('比賽結束後才能產生上位圖');
+  showModal(`<h3 class="modal-title">產生上位圖中…</h3><div class="spinner" style="margin:10px auto"></div>`, { cancel: closeModal });
+  const person = (pid) => {
+    const info = pinfo(t, pid);
+    const rp = info?.rosterId ? S.getPlayer(info.rosterId) : null;
+    // 只放已公開的牌組（海報會分享出去）
+    const deck = S.getDeck(t.id, pid)?.revealed ? deckOf(t, pid) || [] : [];
+    return {
+      name: info?.name || '?',
+      slogan: rp?.slogan || '',
+      record: recordIn(st, pid),
+      avatar: info?.avatar || null,
+      color: avColor(info?.name),
+      beys: deck.map((b) => ({ name: b.entry?.name || '?', type: b.entry?.type || '', photo: b.photo || b.entry?.photo || null })),
+    };
+  };
+  const slots = [1, 2, 3].map((place) => st.ranking.filter((r) => r.place === place).map((r) => person(r.id)));
+  let blob;
+  try {
+    const cv = await drawPodium({ title: t.name, sub: `${fmtDate(t.createdAt || Date.now())}・${settingsLine(t)}`, team: inClubNow() ? teamName() : '', slots });
+    blob = await new Promise((res, rej) => cv.toBlob((b) => (b ? res(b) : rej(new Error('無法產生圖片'))), 'image/png'));
+  } catch (err) {
+    closeModal();
+    return toast(`上位圖產生失敗：${err?.message || err}`, 5000);
+  }
+  const url = URL.createObjectURL(blob);
+  const fileName = `${t.name}-上位圖.png`.replace(/[\\/:*?"<>|]/g, '_');
+  const file = new File([blob], fileName, { type: 'image/png' });
+  const canShare = !!navigator.canShare?.({ files: [file] });
+  const done = () => {
+    closeModal();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  showModal(
+    `<h3 class="modal-title">🏅 上位圖</h3>
+    <img class="podium-img" src="${url}" alt="前三名頒獎海報">
+    <p class="muted tiny">手機也可以長按圖片儲存。陀螺盒沒放自己照片的陀螺，會用屬性顏色代替圖片。</p>
+    <div class="modal-btns">
+      <button class="btn" data-maction="cancel">關閉</button>
+      ${canShare ? '<button class="btn" data-maction="share">分享</button>' : ''}
+      <button class="btn primary" data-maction="save">下載圖片</button>
+    </div>`,
+    {
+      save: () => {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      },
+      share: async () => {
+        try {
+          await navigator.share({ files: [file], title: `${t.name} 上位圖` });
+        } catch (err) {
+          if (err?.name !== 'AbortError') toast('分享失敗，請改用「下載圖片」', 4000);
+        }
+      },
+      cancel: done,
+    },
+  );
+}
+
 /** 比賽頁上方：出賽牌組（每位玩家一列） */
 /** 開啟大螢幕（記分、出場介紹、攝影機） */
 const liveBtn = (t) =>
@@ -2501,7 +2585,8 @@ function renderRankingTab(t, st) {
   if (st.ranking) {
     html += `<h2 class="section-title">最終名次</h2><ol class="final-rank">${st.ranking
       .map((r) => `<li>${rankBadge(r.place)}${playerAvatar(t, r.id, 'av-md')}<span class="fr-name">${esc(nameOf(t, r.id))}</span></li>`)
-      .join('')}</ol>`;
+      .join('')}</ol>
+      <button type="button" class="btn primary block podium-btn" data-action="podium">🏅 產生上位圖<small>前三名的頒獎海報，可以下載或分享</small></button>`;
     if (t.format === 'single') html += hint('淘汰賽<b>同一輪被淘汰的人名次並列</b>：例如準決賽輸的兩人並列第 3，所以不會有第 4 名。');
     else if (t.format === 'double') html += hint('依<b>被淘汰的輪次</b>排名：越晚被淘汰名次越前，同一輪被淘汰的人名次並列。');
     else if (t.settings.topCut) {
@@ -2651,6 +2736,7 @@ function renderTournament(t, tab) {
         toast(`「${p.name}」已加入名冊`);
       },
       myDeck: (el) => editDeckFlow(t, el.dataset.pid),
+      podium: () => showPodium(t),
       toggleMask: () => {
         liveMask = !liveMask;
         setFlag('liveMask', liveMask ? '1' : null);
@@ -3198,6 +3284,7 @@ async function openCamHost() {
       camHost = await CAM.hostSession({
         onStream: (stream) => {
           camStream = stream;
+          startCamStats();
           if (document.querySelector('[data-camqr]')) closeModal();
           toast('📹 攝影機已連線', 3000);
           route();
@@ -3226,7 +3313,29 @@ async function openCamHost() {
   drawQr(modalRoot, '[data-camqr]', camHost.url);
 }
 
+/** 攝影機狀態列：每 2 秒顯示連線方式、延遲、畫面張數 */
+let camStatsTimer = null;
+function startCamStats() {
+  clearInterval(camStatsTimer);
+  camStatsTimer = setInterval(async () => {
+    if (!camHost || !camStream) return clearInterval(camStatsTimer);
+    const q = await camHost.stats?.().catch(() => null);
+    if (!q) return;
+    const parts = ['已連線', q.relay ? '經轉送伺服器（較慢）' : '直連'];
+    if (q.rtt != null) parts.push(`延遲 ${q.rtt} ms`);
+    if (q.fps != null) parts.push(`${Math.round(q.fps)} fps`);
+    if (q.width) parts.push(`${q.width}×${q.height}`);
+    camStateText = parts.join('・');
+    const el = document.querySelector('[data-camstatus]');
+    if (el) {
+      el.textContent = camStateText;
+      el.classList.toggle('cam-slow', !!q.relay || (q.rtt ?? 0) > 150);
+    }
+  }, 2000);
+}
+
 function closeCamHost() {
+  clearInterval(camStatsTimer);
   camHost?.close();
   camHost = null;
   camStream?.getTracks().forEach((x) => x.stop());

@@ -130,6 +130,59 @@ function waitIce(pc) {
   });
 }
 
+/** 低延遲：接收端不要囤畫面（Chrome 的 jitterBufferTarget／舊版 playoutDelayHint） */
+function lowLatencyReceiver(pc) {
+  for (const r of pc.getReceivers()) {
+    try {
+      if ('jitterBufferTarget' in r) r.jitterBufferTarget = 0;
+      if ('playoutDelayHint' in r) r.playoutDelayHint = 0;
+    } catch {
+      // 不支援就算了
+    }
+  }
+}
+
+/** 低延遲：傳送端網路變差時降畫質、不要降張數（降張數畫面會卡、延遲累積） */
+async function lowLatencySender(pc) {
+  for (const sender of pc.getSenders()) {
+    if (sender.track?.kind !== 'video') continue;
+    sender.track.contentHint = 'motion';
+    try {
+      const p = sender.getParameters();
+      p.degradationPreference = 'maintain-framerate';
+      p.encodings = p.encodings?.length ? p.encodings : [{}];
+      p.encodings[0].maxBitrate = 2_500_000;
+      p.encodings[0].maxFramerate = 30;
+      await sender.setParameters(p);
+    } catch {
+      // 舊瀏覽器不支援 setParameters 的這些欄位
+    }
+  }
+}
+
+/** 連線品質：直連或經由轉送伺服器、來回延遲、畫面張數與解析度 */
+export async function connStats(pc) {
+  if (!pc || pc.connectionState !== 'connected') return null;
+  const stats = await pc.getStats();
+  let pair = null;
+  let inbound = null;
+  stats.forEach((r) => {
+    if (r.type === 'transport' && r.selectedCandidatePairId) pair = stats.get(r.selectedCandidatePairId);
+    if (!pair && r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') pair = r;
+    if (r.type === 'inbound-rtp' && r.kind === 'video') inbound = r;
+  });
+  const local = pair && stats.get(pair.localCandidateId);
+  const remote = pair && stats.get(pair.remoteCandidateId);
+  const relay = local?.candidateType === 'relay' || remote?.candidateType === 'relay';
+  return {
+    relay,
+    rtt: pair?.currentRoundTripTime != null ? Math.round(pair.currentRoundTripTime * 1000) : null,
+    fps: inbound?.framesPerSecond ?? null,
+    width: inbound?.frameWidth ?? null,
+    height: inbound?.frameHeight ?? null,
+  };
+}
+
 const stateText = (s) =>
   ({
     new: '準備中',
@@ -162,7 +215,10 @@ export async function hostSession({ onStream, onState, onCommand }) {
     // 手機（重新）連線：建立新的連線
     pc?.close();
     pc = await newPeer();
-    pc.ontrack = (e) => onStream?.(e.streams[0]);
+    pc.ontrack = (e) => {
+      lowLatencyReceiver(pc);
+      onStream?.(e.streams[0]);
+    };
     pc.onconnectionstatechange = () => onState?.(pc.connectionState, stateText(pc.connectionState));
     try {
       await pc.setRemoteDescription({ type: 'offer', sdp: doc.offer });
@@ -179,6 +235,8 @@ export async function hostSession({ onStream, onState, onCommand }) {
     id,
     url: `${location.origin}${location.pathname}#/cam/${id}`,
     /** 把錄影狀態告訴手機（手機上顯示 REC 計時） */
+    /** 目前連線品質（沒連上回傳 null） */
+    stats: () => connStats(pc),
     setRec(on, startedAt = null) {
       if (!closed) S.camWrite(id, { rec: { on: !!on, startedAt } }).catch(() => {});
     },
@@ -202,7 +260,7 @@ export async function cameraSession(id, { onState, video, onRec }) {
   async function getStream() {
     stream?.getTracks().forEach((t) => t.stop());
     stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } },
+      video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } },
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true },
     });
     if (video) {
@@ -218,6 +276,7 @@ export async function cameraSession(id, { onState, video, onRec }) {
     answered = null;
     pc = await newPeer();
     stream.getTracks().forEach((t) => pc.addTrack(t, stream));
+    await lowLatencySender(pc);
     pc.onconnectionstatechange = () => onState?.(pc.connectionState, stateText(pc.connectionState));
     await pc.setLocalDescription(await pc.createOffer());
     await waitIce(pc);
@@ -253,6 +312,7 @@ export async function cameraSession(id, { onState, video, onRec }) {
         const t = stream.getTracks().find((x) => x.kind === sender.track?.kind);
         if (t) await sender.replaceTrack(t);
       }
+      await lowLatencySender(pc);
     },
     /** 請電腦開始 / 停止錄影（影片存在電腦） */
     sendRec(action) {
