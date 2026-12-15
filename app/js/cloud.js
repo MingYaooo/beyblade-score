@@ -51,15 +51,12 @@ export async function start(config, callbacks) {
 export async function signIn() {
   const provider = new A.GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
+  // 只用彈出視窗登入。整頁跳轉（signInWithRedirect）在 iPhone Safari 和 App 內建瀏覽器會因為
+  // 儲存空間隔離而失敗，停在「Unable to process request due to missing initial state」的錯誤頁
   try {
     await A.signInWithPopup(auth, provider);
   } catch (e) {
-    // 彈出視窗被擋、或在不支援彈窗的環境（例如部分手機 App 模式），改用整頁跳轉
-    if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment', 'auth/cancelled-popup-request'].includes(e.code)) {
-      await A.signInWithRedirect(auth, provider);
-    } else if (e.code !== 'auth/popup-closed-by-user') {
-      throw e;
-    }
+    if (e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request') throw e;
   }
 }
 

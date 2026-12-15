@@ -261,6 +261,9 @@ function friendlyError(e) {
   const code = e?.code || '';
   if (code.includes('permission-denied')) return '雲端拒絕存取：可能是邀請碼不對，或 Firestore 規則還沒更新。';
   if (code.includes('unauthorized-domain')) return '這個網址尚未加入 Firebase 的「授權網域」。';
+  if (code.includes('popup-blocked')) return '登入視窗被瀏覽器擋住了，請再按一次「使用 Google 帳號登入」。如果一直被擋，請到瀏覽器設定允許這個網站開啟彈出式視窗。';
+  if (code.includes('operation-not-supported') || code.includes('web-storage-unsupported'))
+    return '這個瀏覽器不支援 Google 登入（常見於 LINE、FB 等 App 內建瀏覽器），請改用 Safari 或 Chrome 開啟網頁。';
   if (code.includes('network') || code.includes('unavailable')) return '網路連線失敗，資料會先存在這台裝置，恢復連線後自動同步。';
   return e?.message || String(e);
 }
