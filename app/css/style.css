@@ -1388,3 +1388,6 @@ body.is-live { background: #070b16; }
 .mask-beys .mask-slot .bey-img { background: repeating-linear-gradient(45deg, #2b3356 0 5px, #222944 5px 10px) !important; filter: none !important; }
 .mask-beys .mask-slot::after { content: '?' ; position: absolute; inset: 0; display: grid; place-items: center; font-weight: 900; color: #c9d3ff; font-size: 1.1em; pointer-events: none; }
 .mask-beys .rp-bey.mask-slot::after { content: attr(data-no); font-size: 1.3rem; }
+.dp-mask { margin-left: auto; }
+.dp-mask.on { background: rgba(255, 122, 26, 0.18); border-color: var(--accent); color: #fff; }
+.mask-beys .deck-slot.mask-slot::after { content: '?'; font-size: 1.2rem; }

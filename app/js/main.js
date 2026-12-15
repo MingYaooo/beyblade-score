@@ -10,7 +10,7 @@ import * as CAM from './cam.js';
 import { getFlag, setFlag } from './storage.js';
 
 /** 版本號：用來確認手機是否拿到最新版（每次更新手機攝影相關程式時改一下） */
-const APP_VERSION = '2026.12.15-3';
+const APP_VERSION = '2026.12.16-1';
 
 
 const app = document.getElementById('app');
@@ -1542,7 +1542,7 @@ function deckSlotsHtml(deck, { size = 'bey-sm', now = -1 } = {}) {
     .map((i) => {
       const b = deck?.[i];
       const cls = `deck-slot ${b ? '' : 'slot-empty'} ${i === now ? 'now' : ''}`;
-      return `<span class="${cls}" title="${b ? esc(b.entry?.name || '') : ''}">${b ? beyImg(b.entry, size, b.photo) : `<span class="bey-img ${size}"></span>`}<span class="slot-no">${i + 1}</span></span>`;
+      return `<span class="${cls} ${b ? 'mask-slot' : ''}" data-no="${i + 1}" title="${b && !liveMask ? esc(b.entry?.name || '') : ''}">${b ? beyImg(b.entry, size, b.photo) : `<span class="bey-img ${size}"></span>`}<span class="slot-no">${i + 1}</span></span>`;
     })
     .join('')}</div>`;
 }
@@ -1672,8 +1672,9 @@ function deckPanel(t, st) {
     })
     .join('');
   const hidden = decks.filter((d) => !d.revealed && d.beys?.length).length;
-  return `<section class="deck-panel">
-    <div class="dp-head"><b>🌀 出賽牌組</b><span class="muted small">每人帶 3 顆，每局用哪一顆在記分時點選</span></div>
+  return `<section class="deck-panel ${liveMask ? 'mask-beys' : ''}">
+    <div class="dp-head"><b>🌀 出賽牌組</b><span class="muted small">每人帶 3 顆，每局用哪一顆在記分時點選</span>
+      <button type="button" class="btn small dp-mask ${liveMask ? 'on' : ''}" data-action="toggleMask" title="投影時把陀螺遮起來">🙈 遮住陀螺${liveMask ? ' ✓' : ''}</button></div>
     <ul class="dp-list">${rows}</ul>
     <div class="dp-foot muted small">
       <span>對手看不到「未公開」的牌組；開始記分或播出場介紹時自動公開。${S.isAdmin() ? '到下面的 📺 大螢幕，在對戰卡片按「▶ 出場介紹」播動畫。' : ''}</span>
@@ -2650,6 +2651,11 @@ function renderTournament(t, tab) {
         toast(`「${p.name}」已加入名冊`);
       },
       myDeck: (el) => editDeckFlow(t, el.dataset.pid),
+      toggleMask: () => {
+        liveMask = !liveMask;
+        setFlag('liveMask', liveMask ? '1' : null);
+        route();
+      },
       revealAll: async () => {
         if (!(await askConfirm('公開這場比賽所有人的牌組？公開後成員就不能再修改。', { ok: '公開' }))) return;
         S.revealDecks(t);
